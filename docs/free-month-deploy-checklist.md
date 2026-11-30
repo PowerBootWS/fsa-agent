@@ -11,12 +11,27 @@ Nothing below has been run. Follow in order, with Russ's go-ahead. Default branc
 Repos: fsa-website, fsa-agent, fsa-webhook-listener, fsa-customer-support, fsa-nurture. Verify the branch in each main checkout first (other sessions switch branches), merge, then `git push origin master` and confirm against origin.
 
 ## c. Secrets and config
+Safe append: skips a var already present, and adds a newline first if the file lacks a trailing one. Review any "already present" line by hand rather than overwriting.
 ```bash
+add_var() {  # add_var FILE NAME VALUE
+  if grep -q "^$2=" "$1"; then echo "already present in $1: $2 (check it by hand)"; return; fi
+  [ -s "$1" ] && [ -n "$(tail -c1 "$1")" ] && printf '\n' >> "$1"
+  printf '%s=%s\n' "$2" "$3" >> "$1"
+}
 T=$(openssl rand -hex 32)
-echo "FREE_MONTH_CLAIM_TOKEN=$T" >> /home/debian/fsa-agent/.env
-echo "FREE_MONTH_CLAIM_TOKEN=$T" >> /home/debian/fsa-customer-support/.env
-echo "FREE_MONTH_CLAIM_URL=https://learn.fullsteamahead.ca/api/platform/free-month/internal/claim" >> /home/debian/fsa-customer-support/.env
-echo "FREE_MONTH_POLICY_EFFECTIVE=<YYYY-MM-DD>" >> /home/debian/fsa-agent/.env
+add_var /home/debian/fsa-agent/.env FREE_MONTH_CLAIM_TOKEN "$T"
+add_var /home/debian/fsa-customer-support/.env FREE_MONTH_CLAIM_TOKEN "$T"
+add_var /home/debian/fsa-customer-support/.env FREE_MONTH_CLAIM_URL https://learn.fullsteamahead.ca/api/platform/free-month/internal/claim
+add_var /home/debian/fsa-agent/.env FREE_MONTH_POLICY_EFFECTIVE <YYYY-MM-DD>
+```
+If the token was already present in one file, make both files hold the same value. Verify both files (the apply script only checks fsa-agent/.env):
+```bash
+for f in /home/debian/fsa-agent/.env /home/debian/fsa-customer-support/.env; do
+  grep -c '^FREE_MONTH_CLAIM_TOKEN=.' "$f"          # expect 1 each
+done
+grep -c '^FREE_MONTH_CLAIM_URL=.' /home/debian/fsa-customer-support/.env   # expect 1
+grep -c '^FREE_MONTH_POLICY_EFFECTIVE=.' /home/debian/fsa-agent/.env       # expect 1
+[ "$(grep '^FREE_MONTH_CLAIM_TOKEN=' /home/debian/fsa-agent/.env)" = "$(grep '^FREE_MONTH_CLAIM_TOKEN=' /home/debian/fsa-customer-support/.env)" ] && echo tokens match
 ```
 These are fsa-agent and fsa-customer-support only; no Worker holds them.
 
@@ -29,7 +44,7 @@ These are fsa-agent and fsa-customer-support only; no Worker holds them.
 ```bash
 bash /home/debian/fsa-agent/server/scripts/apply-041-free-month.sh
 ```
-Expect 3 / 3 legacy grants, 401 and 401 from the curl checks, then DONE.
+Expect legacy = 3 on first run, 401 and 401 from the curl checks, then DONE.
 
 ## f. Listener, then nurture (nurture strictly after 041)
 ```bash
@@ -41,8 +56,26 @@ cd /home/debian/fsa-nurture && GITHUB_TOKEN=$(gh auth token) \
 docker compose up -d fsa-nurture
 ```
 
-## g. Policy-change notice (moved after nurture deploy)
-Deviation from the planned order: `send-free-month-policy-notice.js` and its template are baked into the nurture image (Dockerfile does `COPY . .`), so the container cannot run it until nurture is rebuilt, and nurture must follow 041. The script does not read `free_month_grants`. Same form as the leveled-exams send on 2026-11-23:
+## g. End-to-end check on russ@ (before the support restart and before any real claim)
+fsa-customer-support is not restarted yet, so no real student can produce a claim. Take a backup first: `sudo /usr/local/bin/fsa-backup.sh daily`.
+
+Create the claim (token from the fsa-agent .env, extracted with a targeted grep, never sourced):
+```bash
+TOKEN=$(grep -m1 '^FREE_MONTH_CLAIM_TOKEN=' /home/debian/fsa-agent/.env | cut -d= -f2-)
+curl -s -X POST https://learn.fullsteamahead.ca/api/platform/free-month/internal/claim \
+  -H "x-free-month-token: $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"email":"russ@fullsteamahead.ca","paper":"2B1","exam_written_on":"<YYYY-MM-DD within the last 30 days>","evidence_ref":"e2e test"}'
+```
+- Coach-bot card arrives on Telegram; tap Approve; the Home card appears for russ@.
+- Do NOT tap Apply on a real Stripe subscription.
+- Confirm no real student was emailed: the banked/approve email goes only to russ@ (check the russ@ inbox, From russ@, and that nothing else appears). Check `docker compose -f /home/debian/fsa-agent/docker-compose.yml logs api --since 15m` (use `rtk proxy docker compose ... logs` if output must be trustworthy) for `free-month banked email` lines naming only russ@, and the `nurture.sends` table for no new `free_month*` rows to anyone else.
+- Delete the test grant (never bare psql: port 5432 is another business's database):
+```bash
+docker exec fsa-postgres psql -U postgres -d fsa_agent -c "DELETE FROM free_month_grants WHERE user_id=(SELECT id FROM platform_users WHERE email='russ@fullsteamahead.ca')"
+```
+
+## h. Policy-change notice (after the nurture deploy)
+Deviation from the planned order: `send-free-month-policy-notice.js` and its template are baked into the nurture image (Dockerfile does `COPY . .`), so it can only run after nurture is rebuilt, and nurture must follow 041. The script does not read `free_month_grants`. Same form as the leveled-exams send on 2026-11-23:
 ```bash
 docker exec fsa-nurture node scripts/send-free-month-policy-notice.js --effective-date <date> --dry-run
 docker exec fsa-nurture node scripts/send-free-month-policy-notice.js --effective-date <date> --to russ@fullsteamahead.ca
@@ -50,24 +83,13 @@ docker exec fsa-nurture node scripts/send-free-month-policy-notice.js --effectiv
 ```
 Check the russ@ copy (From, Reply-To, List-Unsubscribe) before `--live`. Re-run safe.
 
-## h. Support pipeline
+## i. Support pipeline (only after g passes)
 ```bash
 sudo systemctl restart fsa-customer-support
 ```
 
-## i. Remove the gap note
+## j. Remove the gap note
 Delete the `#free-month-gap-note` paragraph from `fsa-website/free-month.html`, redeploy the website.
-
-## j. End-to-end check on russ@
-Take a backup first (`sudo /usr/local/bin/fsa-backup.sh daily`).
-- `curl -X POST https://learn.fullsteamahead.ca/api/platform/free-month/internal/claim` with the bearer token for `russ@fullsteamahead.ca` (same header form the support client uses).
-- Coach-bot card arrives on Telegram; tap Approve; the Home card appears.
-- Do NOT tap Apply on a real Stripe subscription.
-- Confirm no email reached a real student.
-- Delete the test grant:
-```sql
-DELETE FROM free_month_grants WHERE user_id=(SELECT id FROM platform_users WHERE email='russ@fullsteamahead.ca');
-```
 
 ## k. First real Apply
 Preview the Stripe invoice right after (expect $0). Watch `cancel_at` together with `cancel_at_period_end:false`, and that a redeemed once-coupon is not re-sent.

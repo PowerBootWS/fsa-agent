@@ -17,7 +17,7 @@ done
 sudo /usr/local/bin/fsa-backup.sh daily | tail -1
 docker exec -i fsa-postgres psql -U postgres -d fsa_agent -v ON_ERROR_STOP=1 -q < server/migrations/041_free_month_grants.sql
 docker exec fsa-postgres psql -U postgres -d fsa_agent -Atc "SELECT 'free_month_grants rows / legacy: ' || count(*) || ' / ' || count(*) FILTER (WHERE legacy) FROM free_month_grants"
-echo "(expect 3 / 3)"
+echo "(legacy should be 3 on first run)"
 (cd client-v2 && npm run build >/dev/null)
 GITHUB_TOKEN=$(gh auth token) docker compose build api >/dev/null
 docker compose up -d api
