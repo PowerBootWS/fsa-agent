@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import GoalsPage from './GoalsPage';
 
@@ -70,5 +70,51 @@ describe('GoalsPage', () => {
     globalThis.fetch = vi.fn().mockResolvedValue(respond({ eligible: false }));
     render(<MemoryRouter><GoalsPage /></MemoryRouter>);
     expect(await screen.findByText(/for 2nd and 3rd Class students/i)).toBeInTheDocument();
+  });
+
+  it('a 409 forfeit_free_month asks first, then resends with confirm_forfeit', async () => {
+    const bodies = [];
+    globalThis.fetch = vi.fn().mockImplementation((url, init) => {
+      if (init?.method === 'PUT') {
+        const b = JSON.parse(init.body);
+        bodies.push(b);
+        return Promise.resolve(b.confirm_forfeit
+          ? respond({ goal: { ...b, target_date: `${b.target_date}-01` } })
+          : respond({ code: 'forfeit_free_month', paper: '2B1' }, 409));
+      }
+      return Promise.resolve(respond({ ...state, goal: {
+        paper: '2B1', target_date: '2099-03-01', date_is_exact: false, exam_booked: true,
+        shift_pattern: 'days', study_places: ['home'], weekly_sessions: 2,
+      } }));
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<MemoryRouter><GoalsPage /></MemoryRouter>);
+    await screen.findByText(/update your goal/i);
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: /save my goal/i }));
+    expect(await screen.findByText(/here's your plan/i)).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('2B1'));
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].confirm_forfeit).toBeUndefined();
+    expect(bodies[1].confirm_forfeit).toBe(true);
+  });
+
+  it('declining the forfeit confirm does not resend', async () => {
+    let puts = 0;
+    globalThis.fetch = vi.fn().mockImplementation((url, init) => {
+      if (init?.method === 'PUT') { puts += 1; return Promise.resolve(respond({ code: 'forfeit_free_month', paper: '2B1' }, 409)); }
+      return Promise.resolve(respond({ ...state, goal: {
+        paper: '2B1', target_date: '2099-03-01', date_is_exact: false, exam_booked: true,
+        shift_pattern: 'days', study_places: ['home'], weekly_sessions: 2,
+      } }));
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<MemoryRouter><GoalsPage /></MemoryRouter>);
+    await screen.findByText(/update your goal/i);
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: /save my goal/i }));
+    await waitFor(() => expect(window.confirm).toHaveBeenCalled());
+    expect(puts).toBe(1);
+    expect(screen.queryByText(/here's your plan/i)).not.toBeInTheDocument();
   });
 });

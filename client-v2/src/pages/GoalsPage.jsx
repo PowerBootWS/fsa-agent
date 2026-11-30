@@ -86,16 +86,22 @@ export default function GoalsPage() {
     return Boolean(form.weekly_sessions);
   }
 
-  async function save() {
+  async function save(confirmForfeit = false) {
     setSaving(true);
     setError('');
     try {
       const res = await fetch('/api/platform/coaching/goal', {
         method: 'PUT', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify(confirmForfeit ? { ...form, confirm_forfeit: true } : form),
       });
       const d = await res.json().catch(() => ({}));
+      if (res.status === 409 && d.code === 'forfeit_free_month' && !confirmForfeit) {
+        const ok = window.confirm(`You have a free month for ${d.paper}. If you change your goal to a different paper, you'll lose it. Change it anyway?`);
+        setSaving(false);
+        if (ok) return save(true);
+        return;
+      }
       if (!res.ok) throw new Error(d.error || "Couldn't save your goal. Try again in a minute.");
       track('feature_use', { action: state.goal ? 'goal_updated' : 'goal_set' });
       setSaved(d.goal);
@@ -215,7 +221,7 @@ export default function GoalsPage() {
           {step < STEPS.length - 1 ? (
             <button type="button" className="gl-btn" disabled={!stepValid(name)} onClick={() => setStep(step + 1)}>Next</button>
           ) : (
-            <button type="button" className="gl-btn" disabled={!stepValid(name) || saving} onClick={save}>{saving ? 'Saving…' : 'Save my goal'}</button>
+            <button type="button" className="gl-btn" disabled={!stepValid(name) || saving} onClick={() => save()}>{saving ? 'Saving…' : 'Save my goal'}</button>
           )}
           <Link className="gl-link" to="/home">Not now</Link>
         </div>
