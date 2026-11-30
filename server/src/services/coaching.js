@@ -318,10 +318,18 @@ const ANSWERS = {
   },
   exam_date: {
     passed: { status: 'kept', reply: "Congratulations! That's a big one. I'd love to hear how it went, so reply to any of my emails and tell me. When you're ready, set your next goal.", link: '/goals', tell: 'passed' },
-    failed: { status: 'missed', reply: "That's not the end of anything. Plenty of good engineers needed a second go. Set your rewrite date and work from your weakest chapters first. If you didn't pass, you may be able to get a free month, see https://fullsteamahead.ca/free-month", link: '/goals', tell: 'did not pass' },
+    failed: { status: 'missed', reply: "That's not the end of anything. Plenty of good engineers needed a second go. Set your rewrite date and work from your weakest chapters first.", link: '/goals', tell: 'did not pass', freeMonthNote: true },
     not_yet: { status: 'closed', reply: "No problem. Update your date so I check in at the right time.", link: '/goals' },
   },
 };
+
+// The free month is 2nd/3rd Class only: 4th Class (4A/4B) never hears about it.
+const FREE_MONTH_NOTE = ' You may be able to get a free month for your rewrite, see https://fullsteamahead.ca/free-month';
+function replyFor(rule, paper) {
+  if (!rule.freeMonthNote) return rule.reply;
+  const p = String(paper || '').toUpperCase();
+  return p === '4A' || p === '4B' ? rule.reply : rule.reply + FREE_MONTH_NOTE;
+}
 
 async function answerMessage(pool, user, messageId, answer, { notify = coachBot.notify } = {}) {
   const { rows: [m] } = await pool.query(
@@ -331,7 +339,8 @@ async function answerMessage(pool, user, messageId, answer, { notify = coachBot.
   if (!m) return null;
   const rule = ANSWERS[m.kind]?.[answer];
   if (!rule) throw badRequest('Unknown answer.');
-  if (m.answer) return { reply: rule.reply, link: rule.link || null };
+  const reply = replyFor(rule, m.meta?.paper);
+  if (m.answer) return { reply, link: rule.link || null };
 
   await pool.query(`UPDATE coaching_messages SET answer = $3, seen_at = now() WHERE id = $1 AND user_id = $2`,
     [messageId, user.id, answer]);
@@ -365,7 +374,7 @@ async function answerMessage(pool, user, messageId, answer, { notify = coachBot.
     await notify(`${name} says they ${rule.tell} ${paper}.\n${nudge}\n${user.email}`)
       .catch(err => console.error('[coaching] coach bot notify failed:', err.message));
   }
-  return { reply: rule.reply, link: rule.link || null };
+  return { reply, link: rule.link || null };
 }
 
 module.exports = {

@@ -136,9 +136,13 @@ function conflict(grant) {
 /**
  * Record a claim as an under_review grant with a scorecard snapshot.
  * 404 no user · 409 a grant already exists · 422 not eligible (no 2nd/3rd sub ever,
- * paper outside their class, or a malformed date).
+ * paper outside their class, no paper given and none on file, or a malformed date).
+ *
+ * paper and examWrittenOn may be null (Ruling 16): a missing paper is the
+ * student's current 2nd/3rd Class paper (scorecard.paper_assumed); a missing date
+ * is today in Edmonton (scorecard.date_unknown), shown on Russ's card.
  */
-async function createClaim(pool, { email, paper, examWrittenOn, evidenceRef = null }) {
+async function createClaim(pool, { email, paper = null, examWrittenOn = null, evidenceRef = null }, now = new Date()) {
   const { rows: [user] } = await pool.query(
     `SELECT id, email FROM platform_users WHERE lower(email) = lower($1) ORDER BY id LIMIT 1`, [String(email || '').trim()]);
   if (!user) return { status: 404, reason: 'no_user' };
@@ -146,22 +150,35 @@ async function createClaim(pool, { email, paper, examWrittenOn, evidenceRef = nu
   const existing = await grantForUser(pool, user.id);
   if (existing) return conflict(existing);
 
-  const code = String(paper || '').trim().toUpperCase();
-  if (!ISO_DATE.test(String(examWrittenOn || ''))) return { status: 422, reason: 'bad_date' };
+  const dateUnknown = examWrittenOn == null || String(examWrittenOn).trim() === '';
+  const written = dateUnknown ? localDate(now) : String(examWrittenOn).trim();
+  if (!ISO_DATE.test(written)) return { status: 422, reason: 'bad_date' };
 
   const { rows: subs } = await pool.query(
     `SELECT * FROM subscriptions WHERE user_id = $1 AND class_code = ANY($2) ORDER BY activated_at NULLS LAST, id`,
     [user.id, ELIGIBLE_CLASSES]);
   if (subs.length === 0) return { status: 422, reason: 'not_eligible' };
+
+  let code = String(paper || '').trim().toUpperCase();
+  const paperAssumed = !code;
+  if (paperAssumed) {
+    // The paper they're on now: a live sub first, then the newest.
+    const current = [...subs].reverse().sort((a, b) => (b.status === 'active') - (a.status === 'active'));
+    const cur = current.find(s => s.active_paper && PAPERS_BY_CLASS[s.class_code].includes(String(s.active_paper).toUpperCase()));
+    if (!cur) return { status: 422, reason: 'no_paper' };
+    code = String(cur.active_paper).toUpperCase();
+  }
   const sub = subs.find(s => PAPERS_BY_CLASS[s.class_code].includes(code));
   if (!sub) return { status: 422, reason: 'paper_not_in_class' };
 
-  const scorecard = await computeScorecard(pool, user.id, code, examWrittenOn);
+  const scorecard = await computeScorecard(pool, user.id, code, written);
+  if (dateUnknown) scorecard.date_unknown = true;
+  if (paperAssumed) scorecard.paper_assumed = true;
   const { rows: [grant] } = await pool.query(
     `INSERT INTO free_month_grants (user_id, class_code, paper, status, grace, exam_written_on, evidence_ref, scorecard)
      VALUES ($1, $2, $3, 'under_review', $4, $5, $6, $7)
      ON CONFLICT (user_id) DO NOTHING RETURNING *`,
-    [user.id, sub.class_code, code, isGrace(sub, examWrittenOn), examWrittenOn, evidenceRef, scorecard]);
+    [user.id, sub.class_code, code, isGrace(sub, written), written, evidenceRef, scorecard]);
   if (!grant) return conflict(await grantForUser(pool, user.id)); // lost a race with a concurrent claim
   return { status: 201, grant };
 }

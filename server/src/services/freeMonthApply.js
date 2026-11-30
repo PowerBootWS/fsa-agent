@@ -124,6 +124,13 @@ class StepError extends Error {
   constructor(text) { super(text); this.text = text; }
 }
 
+// Stripe refuses a new subscription on an archived (inactive) or deleted price.
+function deadPrice(err) {
+  const msg = String((err && err.message) || '');
+  const missing = !!err && (err.code === 'resource_missing' || (err.raw && err.raw.code === 'resource_missing'));
+  return missing || (/\b(inactive|archived)\b/i.test(msg) && /price/i.test(msg));
+}
+
 /**
  * Apply an activation_requested grant in Stripe and mark it active.
  * Returns { ok: true, method, text } | { ok: false, text }; `text` is the line
@@ -203,9 +210,10 @@ async function applyLocked(pool, grantId, { stripe, provision }) {
           return { ok: false, text: `The period now ends ${shortDate(end)}, past the exam, but an earlier `
             + `attempt may have reached Stripe. Check ${live.id} by hand.` };
         }
+        // Clear the activation card markers too, so the next Activate sends Russ a fresh card.
         await pool.query(
           `UPDATE free_month_grants SET status = 'banked', activation_requested_at = NULL, exam_date = NULL,
-                  updated_at = now()
+                  reminders = reminders - 'activation_card_at' - 'activate_sent_at', updated_at = now()
             WHERE id = $1 AND status = 'activation_requested'`, [g.id]);
         return { ok: false, text: `Already covered through the exam (period ends ${shortDate(end)}); left banked.` };
       }
@@ -254,13 +262,23 @@ async function applyLocked(pool, grantId, { stripe, provision }) {
     }
 
     // comp_subscription: the old sub has ended; a new one on the same price, free once, ending itself.
-    const comp = await stripe.subscriptions.create({
-      customer: idOf(live.customer),
-      items: [{ price: price.id }],
-      discounts: [{ coupon }],
-      cancel_at_period_end: true,
-      metadata: { free_month_grant: String(g.id) },
-    }, { idempotencyKey: `free-month-${g.id}-create` });
+    let comp;
+    try {
+      comp = await stripe.subscriptions.create({
+        customer: idOf(live.customer),
+        items: [{ price: price.id }],
+        discounts: [{ coupon }],
+        cancel_at_period_end: true,
+        metadata: { free_month_grant: String(g.id) },
+      }, { idempotencyKey: `free-month-${g.id}-create` });
+    } catch (err) {
+      // The old sub's price was archived or deleted since: retrying won't help.
+      if (deadPrice(err)) {
+        throw new StepError(`The price on ${live.id} (${price.id}) is archived or gone, so a new subscription `
+          + `can't use it: ${err.message}. Nothing charged; apply by hand.`);
+      }
+      throw err;
+    }
     await saveRefs(pool, g.id, { subscription: comp.id, previous_subscription: live.id });
     return await finishComp(pool, g, comp, live.id, provision);
   } catch (err) {

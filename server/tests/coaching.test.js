@@ -272,7 +272,21 @@ describe('coaching', () => {
     expect(res.body.reply).toMatch(/free month/);
     expect(res.body.reply).toContain('https://fullsteamahead.ca/free-month');
     expect(res.body.reply).not.toMatch(/\u2014/);
+    expect(res.body.reply).not.toMatch(/If you didn't pass/);
     expect(res.body.link).toBe('/goals');
+  });
+
+  it('failed answer on a 4th Class paper says nothing about the free month', async () => {
+    const s = await student(app, 'fmfail4');
+    const id = await askExamDate(s);
+    await pool.query(
+      `UPDATE coaching_commitments SET meta = meta || '{"paper":"4A"}'::jsonb WHERE user_id = $1 AND kind = 'exam_date'`, [s.id]);
+    const res = await answer(s, id, 'failed').expect(200);
+    expect(res.body.reply).toMatch(/^That's not the end of anything\./);
+    expect(res.body.reply).not.toMatch(/free month/i);
+    expect(res.body.reply).not.toContain('/free-month');
+    // A repeat tap returns the same reply.
+    expect((await answer(s, id, 'failed').expect(200)).body.reply).toBe(res.body.reply);
   });
 
   it('passed answer forfeits a banked grant on that paper', async () => {

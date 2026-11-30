@@ -14,6 +14,11 @@ for v in FREE_MONTH_CLAIM_TOKEN FREE_MONTH_POLICY_EFFECTIVE; do
   if ! grep -q "^${v}=." .env; then echo "MISSING in fsa-agent/.env: ${v}"; missing=1; fi
 done
 [ "$missing" = 0 ] || exit 1
+# A malformed date silently turns grace off (isGrace treats it as unset): refuse it before the backup.
+effective=$(grep -m1 '^FREE_MONTH_POLICY_EFFECTIVE=' .env | cut -d= -f2- | tr -d '"'"'"'\r')
+if ! [[ "$effective" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+  echo "FREE_MONTH_POLICY_EFFECTIVE must be YYYY-MM-DD, got: '${effective}'"; exit 1
+fi
 sudo /usr/local/bin/fsa-backup.sh daily | tail -1
 docker exec -i fsa-postgres psql -U postgres -d fsa_agent -v ON_ERROR_STOP=1 -q < server/migrations/041_free_month_grants.sql
 docker exec fsa-postgres psql -U postgres -d fsa_agent -Atc "SELECT 'free_month_grants rows / legacy: ' || count(*) || ' / ' || count(*) FILTER (WHERE legacy) FROM free_month_grants"

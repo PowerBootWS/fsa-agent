@@ -169,13 +169,25 @@ function freeMonthBankedMessage(user, paper, expiresAt) {
   ]);
 }
 
-function freeMonthOnMessage(user, paper, periodStart, periodEnd) {
+// `method` is the Stripe method Apply used. On the student's own subscription
+// (renewal_coupon, extend_cancel_at) cancelling before the free month starts
+// would cancel the free month too, so they are told. comp_subscription is a
+// separate subscription that already ends itself: nothing to say.
+function freeMonthOnMessage(user, paper, periodStart, periodEnd, method = null) {
   const when = periodStart && periodEnd
     ? `It runs from ${longDate(periodStart)} to ${longDate(periodEnd)}, and there's no charge for it.`
     : "There's no charge for it.";
-  return plainMessage(user.email, `Your free month for ${paper} is on`, [
+  const paras = [
     `Hi ${user.first_name || 'there'},`,
     `Your free month for ${paper} is on. ${when}`,
+  ];
+  if (periodStart && (method === 'renewal_coupon' || method === 'extend_cancel_at')) {
+    const start = longDate(periodStart);
+    paras.push(`One thing: don't cancel your subscription before ${start}, or the free month won't happen. `
+      + `If you want to stop after it, you can cancel any time after ${start}.`);
+  }
+  return plainMessage(user.email, `Your free month for ${paper} is on`, [
+    ...paras,
     'Everything carries on as normal: lessons, practice exams and your coaching check-ins.',
     'Good luck on the exam. Let us know how it goes.',
   ]);
@@ -185,8 +197,8 @@ async function sendFreeMonthBanked(user, paper, expiresAt) {
   await sendToCustomer(freeMonthBankedMessage(user, paper, expiresAt));
 }
 
-async function sendFreeMonthOn(user, paper, periodStart, periodEnd) {
-  await sendToCustomer(freeMonthOnMessage(user, paper, periodStart, periodEnd));
+async function sendFreeMonthOn(user, paper, periodStart, periodEnd, method = null) {
+  await sendToCustomer(freeMonthOnMessage(user, paper, periodStart, periodEnd, method));
 }
 
 module.exports = { sendMagicLink, sendPasswordReset, sendPracticeExamCode, sendDeactivationReview, sendOpsEmail, sendAffiliateWelcome, sendAffiliateAccountSetup, affiliateAccountSetupMessage, escapeHtml, sendFreeMonthBanked, sendFreeMonthOn, freeMonthBankedMessage, freeMonthOnMessage };

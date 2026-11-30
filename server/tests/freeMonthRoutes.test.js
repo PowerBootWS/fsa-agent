@@ -131,6 +131,30 @@ describe('free month routes', () => {
     expect((await grantNow(res.body.id)).reminders.claim_card_at).toBeTruthy();
   });
 
+  it('claim with null paper and date uses their current paper and today, flagged on the card', async () => {
+    const s = await student(app, 'nulls');
+    const res = await claim({ email: s.email, paper: null, exam_written_on: null });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ status: 'under_review', paper: '2B1', dateUnknown: true, carded: true });
+    const [text] = coachBot.notify.mock.calls[0];
+    expect(text).toMatch(/^Pat Month \(2B1, paper not given so their current one\) didn't pass, exam date not given\. /);
+    const g = await grantNow(res.body.id);
+    expect(g.scorecard).toMatchObject({ date_unknown: true, paper_assumed: true });
+  });
+
+  it('claim with the fields missing entirely works too; no paper on file is 422 no_paper', async () => {
+    const s = await student(app, 'missing');
+    expect((await claim({ email: s.email })).status).toBe(201);
+    const t = await student(app, 'nopaper');
+    await pool.query(`UPDATE subscriptions SET active_paper = NULL WHERE user_id = $1`, [t.id]);
+    const res = await claim({ email: t.email, exam_written_on: '2026-11-20' });
+    expect(res.status).toBe(422);
+    expect(res.body).toEqual({ reason: 'no_paper' });
+    // Wrong types are still a 400.
+    expect((await claim({ email: t.email, paper: 7 })).status).toBe(400);
+    expect((await claim({ paper: '2B1' })).status).toBe(400);
+  });
+
   it('claim card that failed to send is resent on the pipeline retry', async () => {
     const s = await student(app, 'cardfail');
     const body = { email: s.email, paper: '2B1', exam_written_on: '2026-11-20' };
@@ -257,6 +281,7 @@ describe('free month routes', () => {
     expect((await grantNow(g.id)).status).toBe('active');
     expect(email.sendFreeMonthOn).toHaveBeenCalledTimes(1);
     expect(email.sendFreeMonthOn.mock.calls[0][1]).toBe('2B1');
+    expect(email.sendFreeMonthOn.mock.calls[0][4]).toBe('renewal_coupon');
     expect(coachBot.edit).toHaveBeenCalledWith(777, expect.stringMatching(/✓ Done\. Next renewal/), expect.anything());
   });
 
@@ -318,6 +343,44 @@ describe('free month routes', () => {
     const down = await request(app).post('/api/platform/free-month/activate').set('Cookie', s.cookie);
     expect(down.status).toBe(503);
     expect(down.body).toEqual({ code: 'try_later' });
+  });
+
+  it('covered refusal at Apply re-banks, and the next Activate sends Russ a fresh card', async () => {
+    const s = await student(app, 'recover', { stripeId: 'sub_fmr_recover' });
+    const g = await grant(s.id, { status: 'banked', extra: 'approved' });
+    await pool.query(
+      `INSERT INTO coaching_profiles (user_id, invite_status, paper, target_date, date_is_exact, goal_set_at)
+       VALUES ($1, 'accepted', '2B1', $2, true, now())`, [s.id, addDays(TODAY, 20)]);
+    const now = Math.floor(Date.now() / 1000);
+    const liveSub = periodEnd => ({
+      id: 'sub_fmr_recover', customer: 'cus_x', status: 'active', cancel_at: null, cancel_at_period_end: false,
+      billing_cycle_anchor: now - 25 * 86400,
+      items: { data: [{ current_period_start: now - 25 * 86400, current_period_end: periodEnd,
+        price: { id: 'price_x', product: 'prod_x', recurring: { interval: 'month', interval_count: 1 } } }] },
+    });
+    const tap = () => request(app).post('/api/platform/free-month/activate').set('Cookie', s.cookie);
+
+    // Period ends before the exam: activation goes through, card #1.
+    mockStripe.subscriptions.retrieve.mockResolvedValue(liveSub(now + 5 * 86400));
+    expect((await tap()).body).toEqual({ status: 'activation_requested' });
+    expect(coachBot.notify).toHaveBeenCalledTimes(1);
+
+    // By Apply the period runs past the exam (student renewed): covered, back to banked.
+    mockStripe.subscriptions.retrieve.mockResolvedValue(liveSub(now + 30 * 86400));
+    const r = await decide('apply', g.id);
+    expect(r.body.ok).toBe(false);
+    expect(r.body.text).toMatch(/^Already covered through the exam/);
+    const rebanked = await grantNow(g.id);
+    expect(rebanked.status).toBe('banked');
+    expect(rebanked.reminders.activation_card_at).toBeUndefined();
+    expect(mockStripe.coupons.create).not.toHaveBeenCalled();
+
+    // Later the period is short of the exam again: Activate sends a fresh card.
+    mockStripe.subscriptions.retrieve.mockResolvedValue(liveSub(now + 5 * 86400));
+    expect((await tap()).body).toEqual({ status: 'activation_requested' });
+    expect(coachBot.notify).toHaveBeenCalledTimes(2);
+    expect(btnData(coachBot.notify.mock.calls[1][1].buttons)).toEqual([`fm:apply:${g.id}`]);
+    expect((await grantNow(g.id)).reminders.activation_card_at).toBeTruthy();
   });
 
   it("student cannot read another student's grant", async () => {

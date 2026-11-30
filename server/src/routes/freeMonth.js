@@ -10,20 +10,19 @@
 // tap makes the decision, so every decision except Approve on `meets` has a reason.
 const crypto = require('crypto');
 const express = require('express');
-const { telegram } = require('fsa-common');
 const { pool } = require('../services/database');
 const requireAuth = require('../middleware/requireAuth');
 const { createRateLimiter } = require('../utils/rateLimit');
-const coachBot = require('../services/coachBot');
 const email = require('../services/email');
-const { TZ } = require('../services/coaching');
 const freeMonth = require('../services/freeMonth');
 const { applyGrant } = require('../services/freeMonthApply');
+const {
+  btn, fullDate, loadGrant, claimCardText, activationCardText, editCard, withGrantLock, sendCard, delivered, fileClaim,
+} = require('../services/freeMonthCards');
 
 const router = express.Router();
 const activateLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 20 });
 
-const LOCK_NS = 41042; // advisory-lock namespace: one card tap per grant at a time (apply uses 41041)
 const APPROVE_REASONS = { a_effort: 'Effort shown elsewhere', a_other: 'Your call' };
 const DECLINE_REASONS = { d_little_use: 'Little use', d_no_result: 'No result shown', d_other: 'Other' };
 const GRACE_REASON = 'Old terms (grace)';
@@ -55,128 +54,6 @@ function requireInternalSecret(req, res, next) {
   const secret = process.env.INTERNAL_SECRET;
   if (!secret || req.headers['x-internal-secret'] !== secret) return res.status(401).json({ error: 'Unauthorized' });
   return next();
-}
-
-// ── card text ────────────────────────────────────────────────────────────────
-
-const btn = (text, action, id) => ({ text, data: `fm:${action}:${id}` });
-
-// 'YYYY-MM-DD' -> 'Nov 20' (a calendar date: no time zone shift).
-function dayMonth(isoDate) {
-  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })
-    .format(new Date(`${isoDate}T12:00:00Z`));
-}
-
-function monthYear(isoDate) {
-  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', year: 'numeric' })
-    .format(new Date(`${isoDate}T12:00:00Z`));
-}
-
-// A moment -> 'Nov 30, 2027' in Edmonton.
-function fullDate(when) {
-  return new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' })
-    .format(new Date(when));
-}
-
-async function loadGrant(where, value) {
-  const { rows: [g] } = await pool.query(
-    `SELECT g.*, to_char(g.exam_written_on, 'YYYY-MM-DD') AS written_on, to_char(g.exam_date, 'YYYY-MM-DD') AS exam_on,
-            pu.email, pu.first_name, pu.last_name
-       FROM free_month_grants g JOIN platform_users pu ON pu.id = g.user_id
-      WHERE g.${where} = $1`, [value]);
-  return g || null;
-}
-
-const nameOf = g => [g.first_name, g.last_name].filter(Boolean).join(' ').trim() || g.email;
-
-async function claimCardText(g) {
-  const sc = g.scorecard || {};
-  const { rows: [cp] } = await pool.query(
-    `SELECT paper, to_char(target_date, 'YYYY-MM-DD') AS target_date, date_is_exact, goal_set_at
-       FROM coaching_profiles WHERE user_id = $1`, [g.user_id]);
-  let coaching = 'none';
-  if (cp && cp.goal_set_at && cp.paper) {
-    coaching = cp.target_date
-      ? `${cp.paper} ${cp.date_is_exact ? dayMonth(cp.target_date) : monthYear(cp.target_date)}`
-      : cp.paper;
-  }
-  const texts = sc.coaching && sc.coaching.textOptIn ? 'yes' : 'no';
-  const verdict = sc.verdict === 'meets' ? 'meets' : 'low use';
-  return `${nameOf(g)} (${g.paper}) didn't pass, wrote ${g.written_on ? dayMonth(g.written_on) : 'date unknown'}. `
-    + `Active ${sc.activeDays60 ?? 0} of 60 days, ${sc.activeWeeks8 ?? 0}/8 weeks, ${g.paper} on ${sc.paperDays ?? 0} days, `
-    + `${sc.practiceExams ?? 0} practice exams. Coaching: ${coaching}, texts ${texts}. `
-    + `Verdict: ${verdict}${g.grace ? ', grace' : ''}.`;
-}
-
-function claimButtons(g) {
-  const rows = [[btn('Approve', 'approve', g.id), btn('Decline', 'decline', g.id)]];
-  if (g.grace) rows.push([btn('Approve + apply now', 'approve_now', g.id)]);
-  return rows;
-}
-
-const activationCardText = g => `${nameOf(g)} activated, ${g.paper}, exam ${g.exam_on ? dayMonth(g.exam_on) : 'date unknown'}. Apply?`;
-
-// Editing the card is best-effort: the decision has already been made.
-async function editCard(g, text, buttons) {
-  if (!g.bot_message_id) return;
-  try {
-    await coachBot.edit(Number(g.bot_message_id), text, buttons ? { buttons } : {});
-  } catch (err) {
-    console.error(`free-month card edit (grant ${g.id}):`, err.message);
-  }
-}
-
-// Run fn while holding the per-grant lock (one card send or tap per grant at a time).
-// Returns { busy: true } when another request holds it.
-async function withGrantLock(grantId, fn) {
-  const client = await pool.connect();
-  let locked = false;
-  try {
-    ({ rows: [{ ok: locked }] } = await client.query(`SELECT pg_try_advisory_lock($1, $2) AS ok`, [LOCK_NS, grantId]));
-    if (!locked) return { busy: true };
-    return { value: await fn() };
-  } finally {
-    if (locked) await client.query(`SELECT pg_advisory_unlock($1, $2)`, [LOCK_NS, grantId]).catch(() => {});
-    client.release();
-  }
-}
-
-// Send a card to Russ and record delivery as reminders.<key> (a timestamp). A card
-// whose key is missing was never delivered and is sent again on the next claim
-// retry / Activate tap. bot_message_id keeps the latest numeric message id.
-// On failure, Olivia's chat gets a heads-up so the claim isn't silently stuck.
-async function sendCard(g, key, text, buttons) {
-  let result = false;
-  try {
-    result = await coachBot.notify(text, { buttons });
-  } catch (err) {
-    console.error(`free-month ${key} (grant ${g.id}) not sent:`, err.message);
-  }
-  if (!result) {
-    telegram.notifyOwner(`Free month: the coach bot card for ${nameOf(g)} (${g.paper}, grant ${g.id}) didn't send. `
-      + 'It is resent on the next claim retry or Activate tap.\n\n' + text)
-      .catch(err => console.error('free-month owner fallback failed:', err.message));
-    return false;
-  }
-  await pool.query(
-    `UPDATE free_month_grants SET reminders = reminders || jsonb_build_object($2::text, now()),
-            bot_message_id = COALESCE($3, bot_message_id), updated_at = now()
-      WHERE id = $1`,
-    [g.id, key, typeof result === 'number' ? result : null]);
-  return true;
-}
-
-const delivered = (g, key) => !!(g.reminders && g.reminders[key]);
-
-// Claim card, unless already delivered. Re-reads the grant under the lock.
-async function ensureClaimCard(grantId) {
-  const out = await withGrantLock(grantId, async () => {
-    const g = await loadGrant('id', grantId);
-    if (delivered(g, 'claim_card_at')) return true;
-    if (g.status !== 'under_review') return false;
-    return sendCard(g, 'claim_card_at', await claimCardText(g), claimButtons(g));
-  });
-  return out.busy ? false : out.value;
 }
 
 // ── student ──────────────────────────────────────────────────────────────────
@@ -230,28 +107,19 @@ router.post('/free-month/activate', requireAuth, async (req, res) => {
 
 // ── support pipeline ─────────────────────────────────────────────────────────
 
+// paper and exam_written_on may be missing or null (Ruling 16): the paper defaults
+// to the student's current 2nd/3rd Class paper, the date to today, flagged on the card.
 router.post('/free-month/internal/claim', requireClaimToken, async (req, res) => {
   const { email: addr, paper, exam_written_on: written, evidence_ref: evidenceRef } = req.body || {};
-  if (typeof addr !== 'string' || typeof paper !== 'string' || typeof written !== 'string') {
-    return res.status(400).json({ error: 'email, paper and exam_written_on are required' });
+  const optString = v => v == null || typeof v === 'string';
+  if (typeof addr !== 'string' || !optString(paper) || !optString(written)) {
+    return res.status(400).json({ error: 'email is required; paper and exam_written_on are strings or null' });
   }
   try {
-    const out = await freeMonth.createClaim(pool, {
-      email: addr, paper, examWrittenOn: written, evidenceRef: evidenceRef == null ? null : String(evidenceRef) });
-    if (out.status !== 201) {
-      const body = { reason: out.reason };
-      if (out.grant) {
-        // A pipeline retry for a claim whose card never reached Russ sends it now.
-        body.id = out.grant.id;
-        body.status = out.grant.status;
-        body.carded = await ensureClaimCard(out.grant.id);
-      }
-      return res.status(out.status).json(body);
-    }
-    const carded = await ensureClaimCard(out.grant.id);
-    const g = out.grant;
-    return res.status(201).json({
-      id: g.id, status: g.status, verdict: (g.scorecard || {}).verdict || null, grace: g.grace, carded });
+    const out = await fileClaim({
+      email: addr, paper: paper || null, examWrittenOn: written || null,
+      evidenceRef: evidenceRef == null ? null : String(evidenceRef) });
+    return res.status(out.status).json(out.body);
   } catch (err) {
     console.error('POST /api/platform/free-month/internal/claim error:', err);
     return res.status(500).json({ error: 'Internal error' });
@@ -283,7 +151,7 @@ async function apply(g, baseText) {
   if (r.ok && r.method && !r.already) {
     const after = await loadGrant('id', g.id);
     try {
-      await email.sendFreeMonthOn(after, after.paper, after.period_start, after.period_end);
+      await email.sendFreeMonthOn(after, after.paper, after.period_start, after.period_end, after.stripe_method);
     } catch (err) {
       console.error(`free-month on email (grant ${g.id}) failed:`, err.message);
       r.text += ' The email to them failed; tell them by hand.';

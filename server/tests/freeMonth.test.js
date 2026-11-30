@@ -195,6 +195,45 @@ describe('createClaim', () => {
     expect(again.status).toBe(409);
     expect(again.reason).toBe('already_claimed');
   });
+
+  test('createClaim with no paper uses the current 2nd/3rd Class paper; no date uses today, flagged', async () => {
+    const u = await makeUser('nopaper', { subs: [
+      { classCode: 'second', status: 'inactive', paper: '2A1', activatedAt: '2026-01-01T18:00:00Z' },
+      { classCode: 'second', status: 'active', paper: '2B2', activatedAt: '2026-03-01T18:00:00Z' },
+      { classCode: 'second', status: 'inactive', paper: '2A3', activatedAt: '2026-05-01T18:00:00Z' },
+    ] });
+    const now = new Date('2026-12-01T03:00:00Z'); // still Nov 30 in Edmonton
+    const r = await fm.createClaim(pool, { email: u.email, paper: null, examWrittenOn: null }, now);
+    expect(r.status).toBe(201);
+    expect(r.grant.paper).toBe('2B2');
+    const { rows: [d] } = await pool.query(
+      `SELECT to_char(exam_written_on, 'YYYY-MM-DD') AS d FROM free_month_grants WHERE id = $1`, [r.grant.id]);
+    expect(d.d).toBe('2026-11-30');
+    expect(r.grant.scorecard).toMatchObject({ date_unknown: true, paper_assumed: true });
+  });
+
+  test('createClaim with a paper and date given sets neither flag', async () => {
+    const u = await makeUser('flags', { subs: [{ classCode: 'second', status: 'active', paper: '2B2' }] });
+    const r = await fm.createClaim(pool, { email: u.email, paper: '2B1', examWrittenOn: '2026-11-20' });
+    expect(r.status).toBe(201);
+    expect(r.grant.scorecard.date_unknown).toBeUndefined();
+    expect(r.grant.scorecard.paper_assumed).toBeUndefined();
+  });
+
+  test('createClaim with no paper and none on file is 422 no_paper', async () => {
+    const u = await makeUser('nopaper2', { subs: [{ classCode: 'second', status: 'active' }] });
+    const r = await fm.createClaim(pool, { email: u.email, examWrittenOn: '2026-11-20' });
+    expect(r).toEqual({ status: 422, reason: 'no_paper' });
+    // A 4th Class paper on file is not a 2nd/3rd Class paper.
+    const v = await makeUser('nopaper4', { subs: [{ classCode: 'fourth_a', status: 'active', paper: '4A' }] });
+    expect((await fm.createClaim(pool, { email: v.email })).reason).toBe('not_eligible');
+  });
+
+  test('createClaim still rejects a malformed date', async () => {
+    const u = await makeUser('baddate', { subs: [{ classCode: 'second', status: 'active', paper: '2B1' }] });
+    expect(await fm.createClaim(pool, { email: u.email, paper: '2B1', examWrittenOn: 'Nov 20' }))
+      .toEqual({ status: 422, reason: 'bad_date' });
+  });
 });
 
 describe('decide', () => {

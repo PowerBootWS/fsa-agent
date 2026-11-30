@@ -229,6 +229,30 @@ test('retry after an update that landed does not push cancel_at a second period'
   expect(retry.subscriptions.update.mock.calls[0][1].cancel_at).toBe(target);
 });
 
+test('comp subscription on an archived price says apply by hand, not retry', async () => {
+  const { grant, stripeId } = await makeStudent('deadprice', { status: 'inactive' });
+  const stripe = mockStripe(liveSub(stripeId, { status: 'canceled' }));
+  stripe.subscriptions.create.mockImplementationOnce(async () => {
+    throw Object.assign(new Error(`The price specified is inactive. This field only accepts active prices.`),
+      { code: 'resource_missing' });
+  });
+  const r = await applyGrant(pool, grant.id, { stripe, provision: noProvision });
+  expect(r.ok).toBe(false);
+  expect(r.text).toMatch(/archived or gone/);
+  expect(r.text).toMatch(/apply by hand\.$/);
+  expect(r.text).not.toMatch(/retry/);
+  expect((await grantNow(grant.id)).status).toBe('activation_requested');
+
+  // A message-only error (no code) is recognised too; a transient one still says retry.
+  const { grant: g2, stripeId: s2 } = await makeStudent('deadprice2', { status: 'inactive' });
+  const st2 = mockStripe(liveSub(s2, { status: 'canceled' }));
+  st2.subscriptions.create.mockImplementationOnce(async () => { throw new Error('This price is archived'); });
+  expect((await applyGrant(pool, g2.id, { stripe: st2, provision: noProvision })).text).toMatch(/apply by hand\.$/);
+  st2.subscriptions.create.mockImplementationOnce(async () => { throw new Error('rate limited'); });
+  expect((await applyGrant(pool, g2.id, { stripe: st2, provision: noProvision })).text)
+    .toBe('Stripe said: rate limited. Nothing charged; tap Apply to retry.');
+});
+
 test('comp subscription retry after provision failure reuses the new sub', async () => {
   const { user, grant, stripeId } = await makeStudent('compretry', { status: 'inactive' });
   const created = { id: 'sub_comp_fma2', customer: 'cus_fma', status: 'active',

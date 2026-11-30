@@ -5,7 +5,7 @@ Nothing below has been run. Follow in order, with Russ's go-ahead. Default branc
 ## a. Russ approvals first
 - All student copy: policy page, terms paragraph, class-page and compare lines, onboarding line, policy-change notice, banked/on emails, Home card messages, the three reminder emails, card texts.
 - The usage bar (calibration in `/home/debian/.superpowers/sdd/2026-11-30-free-month-policy/task-12-report.md`).
-- The effective date (YYYY-MM-DD).
+- The effective date (YYYY-MM-DD). It must be on or after the day the policy-change notice (step h) goes out: students are told before the new terms apply, never after. The apply script refuses a value that isn't `YYYY-MM-DD`.
 
 ## b. Merge and push feat/free-month to master
 Repos: fsa-website, fsa-agent, fsa-webhook-listener, fsa-customer-support, fsa-nurture. Verify the branch in each main checkout first (other sessions switch branches), merge, then `git push origin master` and confirm against origin.
@@ -59,6 +59,11 @@ docker compose up -d fsa-nurture
 ## g. End-to-end check on russ@ (before the support restart and before any real claim)
 fsa-customer-support is not restarted yet, so no real student can produce a claim. Take a backup first: `sudo /usr/local/bin/fsa-backup.sh daily`.
 
+Confirm russ@ has a 2nd Class `subscriptions` row first, or the claim returns 422 (`not_eligible`):
+```bash
+docker exec fsa-postgres psql -U postgres -d fsa_agent -Atc "SELECT id, class_code, status, active_paper FROM subscriptions WHERE user_id=(SELECT id FROM platform_users WHERE email='russ@fullsteamahead.ca') AND class_code IN ('second','third')"
+```
+
 Create the claim (token from the fsa-agent .env, extracted with a targeted grep, never sourced):
 ```bash
 TOKEN=$(grep -m1 '^FREE_MONTH_CLAIM_TOKEN=' /home/debian/fsa-agent/.env | cut -d= -f2-)
@@ -68,7 +73,7 @@ curl -s -X POST https://learn.fullsteamahead.ca/api/platform/free-month/internal
 ```
 - Coach-bot card arrives on Telegram; tap Approve; the Home card appears for russ@.
 - Do NOT tap Apply on a real Stripe subscription.
-- Confirm no real student was emailed: the banked/approve email goes only to russ@ (check the russ@ inbox, From russ@, and that nothing else appears). Check `docker compose -f /home/debian/fsa-agent/docker-compose.yml logs api --since 15m` (use `rtk proxy docker compose ... logs` if output must be trustworthy) for `free-month banked email` lines naming only russ@, and the `nurture.sends` table for no new `free_month*` rows to anyone else.
+- Confirm no real student was emailed: the banked/approve email goes only to russ@ (check the russ@ inbox: it comes From support@ with Olivia's sign-off, not from russ@; and nothing else appears). Check `docker compose -f /home/debian/fsa-agent/docker-compose.yml logs api --since 15m` (use `rtk proxy docker compose ... logs` if output must be trustworthy) for `free-month banked email` lines naming only russ@, and the `nurture.sends` table for no new `free_month*` rows to anyone else.
 - Delete the test grant (never bare psql: port 5432 is another business's database):
 ```bash
 docker exec fsa-postgres psql -U postgres -d fsa_agent -c "DELETE FROM free_month_grants WHERE user_id=(SELECT id FROM platform_users WHERE email='russ@fullsteamahead.ca')"
@@ -87,6 +92,21 @@ Check the russ@ copy (From, Reply-To, List-Unsubscribe) before `--live`. Re-run 
 ```bash
 sudo systemctl restart fsa-customer-support
 ```
+Why a restart: the new pipeline code is live from the merge in step b (pipeline.py is spawned fresh per trigger, so it runs the merged code at once), but `FREE_MONTH_CLAIM_URL` / `FREE_MONTH_CLAIM_TOKEN` only reach it through the systemd unit's `EnvironmentFile`, which is read on restart. Between the merge and this step, a flagged claim is held with a "not configured" note and nothing is filed, so Russ files any that come in by hand (see "Hand tools" below).
+
+## Hand tools (CLI scripts)
+Both live in `server/scripts/` (not in the api image). They run inside the api container, which has the database and coach-bot config, by piping the file in; nothing is copied into the container. Both write to production: take a backup first for anything unusual.
+- File a claim by hand (same path as the support pipeline: createClaim, then Russ's Approve/Decline card). `--paper` defaults to the student's current 2nd/3rd Class paper; `--written` defaults to today and the card says "exam date not given".
+```bash
+docker exec -i -e FSA_AGENT_SRC=/app/src fsa-agent-api-1 node - --email <e> [--paper 2B1] [--written YYYY-MM-DD] \
+  < /home/debian/fsa-agent/server/scripts/free-month-claim.js
+```
+- Override a student's month (database only: no Stripe change, no email, no card):
+```bash
+docker exec -i -e FSA_AGENT_SRC=/app/src fsa-agent-api-1 node - <email> extend <months> \
+  < /home/debian/fsa-agent/server/scripts/free-month-override.js
+```
+  `extend <months>` pushes `expires_at` out (banked / waiting on Apply). `reinstate` turns expired / forfeited / declined back into a banked month expiring 12 months from now (reason "reinstated by Russ"). `forfeit` gives up a banked or waiting month. Each prints what it changed, or why it changed nothing.
 
 ## j. Remove the gap note
 Delete the `#free-month-gap-note` paragraph from `fsa-website/free-month.html`, redeploy the website.
