@@ -10,6 +10,7 @@
 // tap makes the decision, so every decision except Approve on `meets` has a reason.
 const crypto = require('crypto');
 const express = require('express');
+const { telegram } = require('fsa-common');
 const { pool } = require('../services/database');
 const requireAuth = require('../middleware/requireAuth');
 const { createRateLimiter } = require('../utils/rateLimit');
@@ -125,9 +126,57 @@ async function editCard(g, text, buttons) {
   }
 }
 
-async function storeMessageId(grantId, messageId) {
-  if (typeof messageId !== 'number') return;
-  await pool.query(`UPDATE free_month_grants SET bot_message_id = $2, updated_at = now() WHERE id = $1`, [grantId, messageId]);
+// Run fn while holding the per-grant lock (one card send or tap per grant at a time).
+// Returns { busy: true } when another request holds it.
+async function withGrantLock(grantId, fn) {
+  const client = await pool.connect();
+  let locked = false;
+  try {
+    ({ rows: [{ ok: locked }] } = await client.query(`SELECT pg_try_advisory_lock($1, $2) AS ok`, [LOCK_NS, grantId]));
+    if (!locked) return { busy: true };
+    return { value: await fn() };
+  } finally {
+    if (locked) await client.query(`SELECT pg_advisory_unlock($1, $2)`, [LOCK_NS, grantId]).catch(() => {});
+    client.release();
+  }
+}
+
+// Send a card to Russ and record delivery as reminders.<key> (a timestamp). A card
+// whose key is missing was never delivered and is sent again on the next claim
+// retry / Activate tap. bot_message_id keeps the latest numeric message id.
+// On failure, Olivia's chat gets a heads-up so the claim isn't silently stuck.
+async function sendCard(g, key, text, buttons) {
+  let result = false;
+  try {
+    result = await coachBot.notify(text, { buttons });
+  } catch (err) {
+    console.error(`free-month ${key} (grant ${g.id}) not sent:`, err.message);
+  }
+  if (!result) {
+    telegram.notifyOwner(`Free month: the coach bot card for ${nameOf(g)} (${g.paper}, grant ${g.id}) didn't send. `
+      + 'It is resent on the next claim retry or Activate tap.\n\n' + text)
+      .catch(err => console.error('free-month owner fallback failed:', err.message));
+    return false;
+  }
+  await pool.query(
+    `UPDATE free_month_grants SET reminders = reminders || jsonb_build_object($2::text, now()),
+            bot_message_id = COALESCE($3, bot_message_id), updated_at = now()
+      WHERE id = $1`,
+    [g.id, key, typeof result === 'number' ? result : null]);
+  return true;
+}
+
+const delivered = (g, key) => !!(g.reminders && g.reminders[key]);
+
+// Claim card, unless already delivered. Re-reads the grant under the lock.
+async function ensureClaimCard(grantId) {
+  const out = await withGrantLock(grantId, async () => {
+    const g = await loadGrant('id', grantId);
+    if (delivered(g, 'claim_card_at')) return true;
+    if (g.status !== 'under_review') return false;
+    return sendCard(g, 'claim_card_at', await claimCardText(g), claimButtons(g));
+  });
+  return out.busy ? false : out.value;
 }
 
 // ── student ──────────────────────────────────────────────────────────────────
@@ -153,10 +202,9 @@ router.get('/free-month', requireAuth, async (req, res) => {
 
 router.post('/free-month/activate', requireAuth, async (req, res) => {
   if (!activateLimiter.check(String(req.user.id))) return res.status(429).json({ code: 'try_later' });
-  const now = new Date();
   let out;
   try {
-    out = await freeMonth.requestActivation(pool, req.user, now);
+    out = await freeMonth.requestActivation(pool, req.user);
   } catch (err) {
     // Stripe (current period lookup) or the database: nothing changed, try again later.
     console.error('POST /api/platform/free-month/activate error:', err.message);
@@ -164,15 +212,17 @@ router.post('/free-month/activate', requireAuth, async (req, res) => {
   }
   if (!out.ok) return res.status(409).json({ code: out.code });
 
-  // Only the tap that moved banked -> activation_requested sends Russ a card.
+  // Russ gets the "Apply?" card once it has been delivered; until then every tap retries it.
   const g = out.grant;
-  if (g.activation_requested_at && new Date(g.activation_requested_at).getTime() === now.getTime()) {
+  if (g.status === 'activation_requested' && g.decision !== 'approve_now' && !delivered(g, 'activation_card_at')) {
     try {
-      const full = await loadGrant('id', g.id);
-      const messageId = await coachBot.notify(activationCardText(full), { buttons: [[btn('Apply', 'apply', g.id)]] });
-      await storeMessageId(g.id, messageId);
+      await withGrantLock(g.id, async () => {
+        const full = await loadGrant('id', g.id);
+        if (full.status !== 'activation_requested' || delivered(full, 'activation_card_at')) return;
+        await sendCard(full, 'activation_card_at', activationCardText(full), [[btn('Apply', 'apply', g.id)]]);
+      });
     } catch (err) {
-      console.error(`free-month activation card (grant ${g.id}) not sent:`, err.message);
+      console.error(`free-month activation card (grant ${g.id}):`, err.message);
     }
   }
   return res.json({ status: g.status });
@@ -189,17 +239,19 @@ router.post('/free-month/internal/claim', requireClaimToken, async (req, res) =>
     const out = await freeMonth.createClaim(pool, {
       email: addr, paper, examWrittenOn: written, evidenceRef: evidenceRef == null ? null : String(evidenceRef) });
     if (out.status !== 201) {
-      return res.status(out.status).json({ reason: out.reason, ...(out.grant ? { id: out.grant.id, status: out.grant.status } : {}) });
+      const body = { reason: out.reason };
+      if (out.grant) {
+        // A pipeline retry for a claim whose card never reached Russ sends it now.
+        body.id = out.grant.id;
+        body.status = out.grant.status;
+        body.carded = await ensureClaimCard(out.grant.id);
+      }
+      return res.status(out.status).json(body);
     }
-    const g = await loadGrant('id', out.grant.id);
-    try {
-      const messageId = await coachBot.notify(await claimCardText(g), { buttons: claimButtons(g) });
-      await storeMessageId(g.id, messageId);
-    } catch (err) {
-      console.error(`free-month claim card (grant ${g.id}) not sent:`, err.message);
-    }
+    const carded = await ensureClaimCard(out.grant.id);
+    const g = out.grant;
     return res.status(201).json({
-      id: g.id, status: g.status, verdict: (g.scorecard || {}).verdict || null, grace: g.grace });
+      id: g.id, status: g.status, verdict: (g.scorecard || {}).verdict || null, grace: g.grace, carded });
   } catch (err) {
     console.error('POST /api/platform/free-month/internal/claim error:', err);
     return res.status(500).json({ error: 'Internal error' });
@@ -285,20 +337,14 @@ router.post('/free-month/internal/decide', requireInternalSecret, async (req, re
   if (id === null || !ACTIONS.includes(action)) return res.status(400).json({ error: `action must be one of ${ACTIONS.join(', ')} with a numeric id` });
 
   // One tap per grant at a time, so a double tap or a Telegram retry can't send two emails.
-  const client = await pool.connect();
-  let locked = false;
   try {
-    ({ rows: [{ ok: locked }] } = await client.query(`SELECT pg_try_advisory_lock($1, $2) AS ok`, [LOCK_NS, id]));
-    if (!locked) return res.json({ ok: false, text: 'Already on it. Give it a few seconds.' });
-    const out = await handleTap(id, action);
-    return out ? res.json(out) : res.status(404).json({ error: 'Not found' });
+    const out = await withGrantLock(id, () => handleTap(id, action));
+    if (out.busy) return res.json({ ok: false, text: 'Already on it. Give it a few seconds.' });
+    return out.value ? res.json(out.value) : res.status(404).json({ error: 'Not found' });
   } catch (err) {
     if (err.code === 'not_grace') return res.json({ ok: false, text: 'Not in the grace window.' });
     console.error('POST /api/platform/free-month/internal/decide error:', err);
     return res.status(500).json({ error: 'Internal error' });
-  } finally {
-    if (locked) await client.query(`SELECT pg_advisory_unlock($1, $2)`, [LOCK_NS, id]).catch(() => {});
-    client.release();
   }
 });
 

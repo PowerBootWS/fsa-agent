@@ -5,6 +5,10 @@ jest.mock('../src/services/email', () => ({
   sendFreeMonthBanked: jest.fn().mockResolvedValue(),
   sendFreeMonthOn: jest.fn().mockResolvedValue(),
 }));
+jest.mock('fsa-common', () => ({
+  ...jest.requireActual('fsa-common'),
+  telegram: { notifyOwner: jest.fn().mockResolvedValue(true) },
+}));
 const mockStripe = {
   coupons: { create: jest.fn() },
   subscriptions: { retrieve: jest.fn(), update: jest.fn(), create: jest.fn() },
@@ -16,6 +20,7 @@ const express = require('express');
 const cookieParser = require('cookie-parser');
 const bcrypt = require('bcryptjs');
 const coachBot = require('../src/services/coachBot');
+const { telegram } = require('fsa-common');
 const email = require('../src/services/email');
 const { pool } = require('./testPool');
 const { deleteFixtureUsersByEmailLike } = require('./fixtureCleanup');
@@ -112,15 +117,46 @@ describe('free month routes', () => {
     const s = await student(app, 'claim');
     const res = await claim({ email: s.email, paper: '2b1', exam_written_on: '2026-11-20', evidence_ref: 'gmail:abc' });
     expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ status: 'under_review', verdict: 'low_use', grace: false });
+    expect(res.body).toMatchObject({ status: 'under_review', verdict: 'low_use', grace: false, carded: true });
     const [text, opts] = coachBot.notify.mock.calls[0];
     expect(text).toBe("Pat Month (2B1) didn't pass, wrote Nov 20. Active 0 of 60 days, 0/8 weeks, 2B1 on 0 days, "
       + '0 practice exams. Coaching: none, texts no. Verdict: low use.');
     expect(btnData(opts.buttons)).toEqual([`fm:approve:${res.body.id}`, `fm:decline:${res.body.id}`]);
     expect(Number((await grantNow(res.body.id)).bot_message_id)).toBe(555);
     // A second claim for the same student is a 409, no second card.
-    expect((await claim({ email: s.email, paper: '2B1', exam_written_on: '2026-11-20' })).status).toBe(409);
+    const again = await claim({ email: s.email, paper: '2B1', exam_written_on: '2026-11-20' });
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ id: res.body.id, status: 'under_review', carded: true });
     expect(coachBot.notify).toHaveBeenCalledTimes(1);
+    expect((await grantNow(res.body.id)).reminders.claim_card_at).toBeTruthy();
+  });
+
+  it('claim card that failed to send is resent on the pipeline retry', async () => {
+    const s = await student(app, 'cardfail');
+    const body = { email: s.email, paper: '2B1', exam_written_on: '2026-11-20' };
+    coachBot.notify.mockRejectedValueOnce(new Error('Telegram sendMessage 502'));
+    const first = await claim(body);
+    expect(first.status).toBe(201);
+    expect(first.body.carded).toBe(false);
+    expect(telegram.notifyOwner).toHaveBeenCalledTimes(1);
+    expect(telegram.notifyOwner.mock.calls[0][0]).toMatch(/didn't send/);
+    let g = await grantNow(first.body.id);
+    expect(g.bot_message_id).toBeNull();
+    expect(g.reminders.claim_card_at).toBeUndefined();
+
+    // Env unset: notify returns false, still not delivered.
+    coachBot.notify.mockResolvedValueOnce(false);
+    expect((await claim(body)).body.carded).toBe(false);
+
+    const retry = await claim(body);
+    expect(retry.status).toBe(409);
+    expect(retry.body).toMatchObject({ id: first.body.id, status: 'under_review', carded: true });
+    g = await grantNow(first.body.id);
+    expect(Number(g.bot_message_id)).toBe(555);
+    expect(g.reminders.claim_card_at).toBeTruthy();
+    expect(coachBot.notify).toHaveBeenCalledTimes(3);
+    expect((await claim(body)).body.carded).toBe(true);
+    expect(coachBot.notify).toHaveBeenCalledTimes(3);
   });
 
   it('grace claim card offers Approve + apply now', async () => {
@@ -240,6 +276,29 @@ describe('free month routes', () => {
     // A second tap is fine and doesn't send a second card.
     await request(app).post('/api/platform/free-month/activate').set('Cookie', s.cookie).expect(200);
     expect(coachBot.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('activation card that failed to send is resent on the next Activate tap, once', async () => {
+    const s = await student(app, 'actfail');
+    const g = await grant(s.id, { status: 'banked', extra: 'approved' });
+    await pool.query(
+      `INSERT INTO coaching_profiles (user_id, invite_status, paper, target_date, date_is_exact, goal_set_at)
+       VALUES ($1, 'accepted', '2B1', $2, true, now())`, [s.id, addDays(TODAY, 20)]);
+    const tap = () => request(app).post('/api/platform/free-month/activate').set('Cookie', s.cookie);
+    coachBot.notify.mockRejectedValueOnce(new Error('Telegram sendMessage 502'));
+    expect((await tap()).body).toEqual({ status: 'activation_requested' });
+    expect(telegram.notifyOwner).toHaveBeenCalledTimes(1);
+    expect((await grantNow(g.id)).reminders.activation_card_at).toBeUndefined();
+
+    await tap().expect(200);
+    await tap().expect(200);
+    expect(coachBot.notify).toHaveBeenCalledTimes(2);
+    const [text, opts] = coachBot.notify.mock.calls[1];
+    expect(text).toMatch(/^Pat Month activated, 2B1/);
+    expect(btnData(opts.buttons)).toEqual([`fm:apply:${g.id}`]);
+    const after = await grantNow(g.id);
+    expect(after.reminders.activation_card_at).toBeTruthy();
+    expect(Number(after.bot_message_id)).toBe(555);
   });
 
   it('activate returns 409 covered', async () => {
