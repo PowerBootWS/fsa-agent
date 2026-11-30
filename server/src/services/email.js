@@ -139,4 +139,54 @@ async function sendAffiliateAccountSetup(email_, firstName, token) {
   await sendToCustomer(affiliateAccountSetupMessage(email_, firstName, token));
 }
 
-module.exports = { sendMagicLink, sendPasswordReset, sendPracticeExamCode, sendDeactivationReview, sendOpsEmail, sendAffiliateWelcome, sendAffiliateAccountSetup, affiliateAccountSetupMessage, escapeHtml };
+// Free-month policy (2026-11-30). Plain paragraphs, sent as both text and HTML.
+// Copy is Russ's to approve before deploy: no em dashes, and never the internal
+// words (scorecard, grant, banked, SMS).
+function longDate(when) {
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Edmonton', month: 'long', day: 'numeric', year: 'numeric' })
+    .format(new Date(when));
+}
+
+function plainMessage(to, subject, paragraphs) {
+  const linkify = p => escapeHtml(p).replace(/https:\/\/[^\s<]+[^\s<.,)]/g, u => `<a href="${u}">${u}</a>`);
+  return {
+    to,
+    subject,
+    text: paragraphs.join('\n\n'),
+    html: paragraphs.map(p => `<p>${linkify(p).replace(/\n/g, '<br>')}</p>`).join(''),
+  };
+}
+
+function freeMonthBankedMessage(user, paper, expiresAt) {
+  return plainMessage(user.email, `Your free month for ${paper}`, [
+    `Hi ${user.first_name || 'there'},`,
+    `Sorry ${paper} didn't go your way. You have a free month for ${paper}, and it's yours to use any time before ${longDate(expiresAt)}.`,
+    "It doesn't start until you switch it on, so you won't lose any of it while you wait for your next exam date. Here's how:",
+    '1. Set your exam date at https://learn.fullsteamahead.ca/goals\n'
+      + '2. Once your exam is within about six weeks, tap "Activate my free month" on your Home page.',
+    "It gets switched on within a day. The details are here: https://fullsteamahead.ca/free-month",
+    'Get back at it.',
+  ]);
+}
+
+function freeMonthOnMessage(user, paper, periodStart, periodEnd) {
+  const when = periodStart && periodEnd
+    ? `It runs from ${longDate(periodStart)} to ${longDate(periodEnd)}, and there's no charge for it.`
+    : "There's no charge for it.";
+  return plainMessage(user.email, `Your free month for ${paper} is on`, [
+    `Hi ${user.first_name || 'there'},`,
+    `Your free month for ${paper} is on. ${when}`,
+    'Everything carries on as normal: lessons, practice exams and your coaching check-ins.',
+    'Good luck on the exam. Let us know how it goes.',
+  ]);
+}
+
+async function sendFreeMonthBanked(user, paper, expiresAt) {
+  await sendToCustomer(freeMonthBankedMessage(user, paper, expiresAt));
+}
+
+async function sendFreeMonthOn(user, paper, periodStart, periodEnd) {
+  await sendToCustomer(freeMonthOnMessage(user, paper, periodStart, periodEnd));
+}
+
+module.exports = { sendMagicLink, sendPasswordReset, sendPracticeExamCode, sendDeactivationReview, sendOpsEmail, sendAffiliateWelcome, sendAffiliateAccountSetup, affiliateAccountSetupMessage, escapeHtml, sendFreeMonthBanked, sendFreeMonthOn, freeMonthBankedMessage, freeMonthOnMessage };
