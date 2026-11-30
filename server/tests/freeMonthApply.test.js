@@ -82,7 +82,7 @@ test('renewing sub gets a once coupon scoped to the product', async () => {
   expect(stripe.coupons.create.mock.calls[0][1]).toEqual({ idempotencyKey: `free-month-${grant.id}-coupon` });
   expect(stripe.subscriptions.update).toHaveBeenCalledWith(
     stripeId, { discounts: [{ coupon: 'coup_1' }], proration_behavior: 'none' },
-    { idempotencyKey: `free-month-${grant.id}-sub` });
+    { idempotencyKey: `free-month-${grant.id}-update-1` });
   noTrialEnd(stripe);
 
   const g = await grantNow(grant.id);
@@ -106,7 +106,7 @@ test('cancel_at sub gets coupon and cancel_at moved one period', async () => {
   const target = ts('2026-12-24T23:34:00Z');
   expect(stripe.subscriptions.update).toHaveBeenCalledWith(
     stripeId, { discounts: [{ coupon: 'coup_1' }], cancel_at: target, proration_behavior: 'none' },
-    { idempotencyKey: `free-month-${grant.id}-sub` });
+    { idempotencyKey: `free-month-${grant.id}-update-1` });
   noTrialEnd(stripe);
   const g = await grantNow(grant.id);
   expect(g.status).toBe('active');
@@ -124,7 +124,7 @@ test('cancel_at_period_end sub: cancel_at set one period past the period end, fl
   expect(stripe.subscriptions.update).toHaveBeenCalledWith(
     stripeId, { discounts: [{ coupon: 'coup_1' }], cancel_at: ts('2026-12-24T23:34:00Z'),
       cancel_at_period_end: false, proration_behavior: 'none' },
-    { idempotencyKey: `free-month-${grant.id}-sub` });
+    { idempotencyKey: `free-month-${grant.id}-update-1` });
   noTrialEnd(stripe);
 });
 
@@ -148,7 +148,7 @@ test('ended sub gets a comp subscription', async () => {
   expect(stripe.subscriptions.create).toHaveBeenCalledWith(
     expect.objectContaining({ customer: 'cus_fma', items: [{ price: PRICE }], discounts: [{ coupon: 'coup_1' }],
       cancel_at_period_end: true }),
-    { idempotencyKey: `free-month-${grant.id}-sub` });
+    { idempotencyKey: `free-month-${grant.id}-create` });
   expect(stripe.subscriptions.update).not.toHaveBeenCalled();
   expect(provision).toHaveBeenCalledWith(expect.objectContaining({
     email: user.email, first_name: 'Pat', last_name: 'Month', class_code: 'second',
@@ -207,6 +207,9 @@ test('partial failure leaves grant retryable', async () => {
   expect(retry.coupons.create).toHaveBeenCalledTimes(0);
   expect(retry.subscriptions.update.mock.calls[0][1].discounts).toEqual([{ coupon: 'coup_1' }]);
   expect(retry.subscriptions.update.mock.calls[0][1].cancel_at).toBe(target);
+  // A fresh key per update attempt: Stripe replays a saved 5xx on a reused key for 24h.
+  expect(stripe.subscriptions.update.mock.calls[0][2]).toEqual({ idempotencyKey: `free-month-${grant.id}-update-1` });
+  expect(retry.subscriptions.update.mock.calls[0][2]).toEqual({ idempotencyKey: `free-month-${grant.id}-update-2` });
   g = await grantNow(grant.id);
   expect(g.status).toBe('active');
 });
@@ -219,8 +222,10 @@ test('retry after an update that landed does not push cancel_at a second period'
   await applyGrant(pool, grant.id, { stripe, provision: noProvision });
   const target = (await grantNow(grant.id)).stripe_refs.cancel_at;
 
-  const retry = mockStripe(liveSub(stripeId, { cancel_at: target }));
-  await applyGrant(pool, grant.id, { stripe: retry, provision: noProvision });
+  // Our coupon is on the sub now too: that is not someone else's discount.
+  const retry = mockStripe(liveSub(stripeId, { cancel_at: target, discounts: [{ coupon: { id: 'coup_1' } }] }));
+  const r = await applyGrant(pool, grant.id, { stripe: retry, provision: noProvision });
+  expect(r.ok).toBe(true);
   expect(retry.subscriptions.update.mock.calls[0][1].cancel_at).toBe(target);
 });
 
@@ -285,3 +290,84 @@ test('a grant not waiting on Apply is not applied', async () => {
   expect(r.ok).toBe(false);
   expect(stripe.calls).toEqual([]);
 });
+
+test('comp retry after provision-user created the row then failed finishes the comp, never re-chooses', async () => {
+  const { user, grant, stripeId } = await makeStudent('comprow', { status: 'inactive' });
+  const NS = ts('2026-12-01T18:00:00Z');
+  const NE = ts('2027-01-01T18:00:00Z');
+  // The comp sub looks exactly like a "set to cancel" sub: re-choosing from it would extend it.
+  const created = { id: 'sub_comp_fma3', customer: 'cus_fma', status: 'active', cancel_at_period_end: true,
+    cancel_at: null, billing_cycle_anchor: NS,
+    items: { data: [{ current_period_start: NS, current_period_end: NE,
+      price: { id: PRICE, product: PRODUCT, recurring: { interval: 'month', interval_count: 1 } } }] } };
+  const stripe = mockStripe(liveSub(stripeId, { status: 'canceled' }), { created });
+  // provision-user inserted the row, then the magic-link send threw (500 after the row exists).
+  const halfDone = jest.fn(async body => {
+    await pool.query(
+      `INSERT INTO subscriptions (user_id, class_code, status, activated_at, stripe_subscription_id)
+       VALUES ($1, $2, 'active', now(), $3)`, [user.id, body.class_code, body.stripe_subscription_id]);
+    throw new Error('provision-user failed (500)');
+  });
+  expect((await applyGrant(pool, grant.id, { stripe, provision: halfDone })).ok).toBe(false);
+
+  const retry = mockStripe(liveSub(stripeId, { status: 'canceled' }), { created });
+  const provision = jest.fn(async () => {}); // re-delivery: row already there
+  const r = await applyGrant(pool, grant.id, { stripe: retry, provision });
+  expect(r).toEqual({ ok: true, method: 'comp_subscription', text: 'Done. Restarted access to Jan 1, no charge.' });
+  expect(retry.coupons.create).not.toHaveBeenCalled();
+  expect(retry.subscriptions.create).not.toHaveBeenCalled();
+  expect(retry.subscriptions.update).not.toHaveBeenCalled();
+  expect(provision).toHaveBeenCalledWith(expect.objectContaining({ stripe_subscription_id: 'sub_comp_fma3' }));
+  const { rows: [row] } = await pool.query(
+    `SELECT active_paper FROM subscriptions WHERE stripe_subscription_id = 'sub_comp_fma3'`);
+  expect(row.active_paper).toBe('2B1');
+  const g = await grantNow(grant.id);
+  expect(g.status).toBe('active');
+  expect(g.stripe_method).toBe('comp_subscription');
+});
+
+test('a sub that already has someone else\'s discount is refused, no Stripe writes', async () => {
+  const { grant, stripeId } = await makeStudent('promo');
+  const stripe = mockStripe(liveSub(stripeId, { discounts: [{ coupon: { id: 'PROMO20' } }] }));
+  const r = await applyGrant(pool, grant.id, { stripe, provision: noProvision });
+  expect(r.ok).toBe(false);
+  expect(r.text).toMatch(/already has a discount.*Apply by hand/);
+  expect(stripe.coupons.create).not.toHaveBeenCalled();
+  expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+  expect((await grantNow(grant.id)).status).toBe('activation_requested');
+});
+
+test.each([
+  ['five days before the period end', PE - 5 * 86400],
+  ['ten minutes after the period end', PE + 600],
+])('cancel_at %s is refused, no Stripe writes', async (_, cancelAt) => {
+  const { grant, stripeId } = await makeStudent(`mid${cancelAt}`);
+  const stripe = mockStripe(liveSub(stripeId, { cancel_at: cancelAt }));
+  const r = await applyGrant(pool, grant.id, { stripe, provision: noProvision });
+  expect(r.ok).toBe(false);
+  expect(r.text).toMatch(/not at its period end.*Apply by hand/);
+  expect(stripe.coupons.create).not.toHaveBeenCalled();
+  expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+});
+
+test('cancel_at within a minute of the period end is treated as the period end', async () => {
+  const { grant, stripeId } = await makeStudent('nearend');
+  const stripe = mockStripe(liveSub(stripeId, { cancel_at: PE + 30 }));
+  const r = await applyGrant(pool, grant.id, { stripe, provision: noProvision });
+  expect(r.method).toBe('extend_cancel_at');
+});
+
+test.each([['renewing', {}], ['set to cancel', { cancel_at: PE }]])(
+  '%s sub whose period now covers the exam goes back to banked, no Stripe writes', async (_, extra) => {
+    const { grant, stripeId } = await makeStudent(`covered${Object.keys(extra).length}`);
+    await pool.query(`UPDATE free_month_grants SET exam_date = '2026-11-24', activation_requested_at = now()
+                       WHERE id = $1`, [grant.id]);
+    const stripe = mockStripe(liveSub(stripeId, extra));
+    const r = await applyGrant(pool, grant.id, { stripe, provision: noProvision });
+    expect(r).toEqual({ ok: false, text: 'Already covered through the exam (period ends Nov 24); left banked.' });
+    expect(stripe.coupons.create).not.toHaveBeenCalled();
+    expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+    const g = await grantNow(grant.id);
+    expect(g.status).toBe('banked');
+    expect(g.activation_requested_at).toBeNull();
+  });
