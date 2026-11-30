@@ -253,6 +253,74 @@ describe('coaching', () => {
     expect(c.meta.done).toBe(true);
   });
 
+  const grant = (id, paper, status = 'banked') => pool.query(
+    `INSERT INTO free_month_grants (user_id, class_code, paper, status, approved_at, expires_at)
+     VALUES ($1, 'second', $2, $3, now(), now() + interval '12 months')`, [id, paper, status]);
+  const grantStatus = async id => (await pool.query(`SELECT status FROM free_month_grants WHERE user_id = $1`, [id])).rows[0].status;
+  const askExamDate = async s => {
+    await saveGoal(s, GOAL);
+    await pool.query(`UPDATE coaching_commitments SET due_at = now() - interval '1 minute' WHERE user_id = $1 AND kind = 'exam_date'`, [s.id]);
+    await runDue({ pool });
+    return (await pool.query(`SELECT id FROM coaching_messages WHERE user_id = $1`, [s.id])).rows[0].id;
+  };
+  const answer = (s, id, a) => request(app).post(`/api/platform/coaching/messages/${id}/answer`).set('Cookie', s.cookie).send({ answer: a });
+
+  it('failed answer reply mentions the free month and /free-month link', async () => {
+    const s = await student(app, 'fmfail');
+    const id = await askExamDate(s);
+    const res = await answer(s, id, 'failed').expect(200);
+    expect(res.body.reply).toMatch(/free month/);
+    expect(res.body.reply).toContain('https://fullsteamahead.ca/free-month');
+    expect(res.body.reply).not.toMatch(/\u2014/);
+    expect(res.body.link).toBe('/goals');
+  });
+
+  it('passed answer forfeits a banked grant on that paper', async () => {
+    const s = await student(app, 'fmpass');
+    await grant(s.id, '2A1');
+    const id = await askExamDate(s);
+    await answer(s, id, 'passed').expect(200);
+    expect(await grantStatus(s.id)).toBe('forfeited');
+  });
+
+  it('passed answer leaves a grant on a different paper alone', async () => {
+    const s = await student(app, 'fmpass2');
+    const id = await askExamDate(s);
+    await grant(s.id, '2B1');
+    await answer(s, id, 'passed').expect(200);
+    expect(await grantStatus(s.id)).toBe('banked');
+  });
+
+  it('saveGoal on another paper with a banked grant returns 409 forfeit_free_month unless body.confirm_forfeit', async () => {
+    const s = await student(app, 'fm409');
+    await grant(s.id, '2B1');
+    const res = await saveGoal(s, GOAL);
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ code: 'forfeit_free_month', paper: '2B1' });
+    expect(await grantStatus(s.id)).toBe('banked');
+    expect((await pool.query(`SELECT 1 FROM coaching_profiles WHERE user_id = $1 AND goal_set_at IS NOT NULL`, [s.id])).rows).toHaveLength(0);
+
+    await saveGoal(s, { ...GOAL, confirm_forfeit: true }).expect(200);
+    expect(await grantStatus(s.id)).toBe('forfeited');
+    expect((await state(s)).body.goal.paper).toBe('2A1');
+  });
+
+  it('saveGoal on the grant paper keeps the grant', async () => {
+    const s = await student(app, 'fmsame');
+    await grant(s.id, '2A1');
+    await saveGoal(s, GOAL).expect(200);
+    expect(await grantStatus(s.id)).toBe('banked');
+  });
+
+  it('runDue sweeps grants', async () => {
+    const s = await student(app, 'fmsweep');
+    await grant(s.id, '2A1');
+    await pool.query(`UPDATE free_month_grants SET expires_at = now() - interval '1 day' WHERE user_id = $1`, [s.id]);
+    const out = await runDue({ pool });
+    expect(out.freeMonth).toEqual(expect.objectContaining({ expired: expect.any(Number) }));
+    expect(await grantStatus(s.id)).toBe('expired');
+  });
+
   it('a student whose subscription ended has their goal follow-ups closed, not asked', async () => {
     const s = await student(app, 'lapsed');
     await saveGoal(s, GOAL);

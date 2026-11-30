@@ -15,6 +15,7 @@ function parseId(raw) {
 
 function fail(res, err, where) {
   if (err.status === 400) return res.status(400).json({ error: err.message });
+  if (err.status === 409 && err.code === 'forfeit_free_month') return res.status(409).json({ code: err.code, paper: err.paper });
   console.error(`${where} error:`, err);
   return res.status(500).json({ error: 'Something went wrong. Try again in a minute.' });
 }

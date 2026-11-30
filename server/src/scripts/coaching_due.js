@@ -15,6 +15,7 @@
 
 const coachBot = require('../services/coachBot');
 const coachTexts = require('../services/coachTexts');
+const freeMonth = require('../services/freeMonth');
 const { TWO_WEEKS_OUT_URL } = require('../services/coaching');
 
 const PASS_PCT = 65;
@@ -232,6 +233,12 @@ async function runDue({ pool, now = new Date(), notify = coachBot.notify, draft 
   } catch (err) {
     out.errors += 1;
     console.error('[coaching_due] win check failed:', err.message);
+  }
+  try {
+    out.freeMonth = await freeMonth.sweep(pool, now);
+  } catch (err) {
+    out.errors += 1;
+    console.error('[coaching_due] free month sweep failed:', err.message);
   }
   return out;
 }

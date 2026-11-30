@@ -217,6 +217,16 @@ async function saveGoal(pool, user, body, { notify = coachBot.notify } = {}) {
     const { rows: [prev] } = await client.query(
       `SELECT goal_set_at FROM coaching_profiles WHERE user_id = $1 FOR UPDATE`, [user.id]);
     firstGoal = !prev || !prev.goal_set_at;
+    // A banked free month is for one paper. Moving to another paper forfeits it,
+    // so the student has to confirm first.
+    const { rows: [fm] } = await client.query(
+      `SELECT paper FROM free_month_grants
+        WHERE user_id = $1 AND status IN ('banked', 'activation_requested') AND paper <> $2 FOR UPDATE`,
+      [user.id, g.paper]);
+    if (fm && body.confirm_forfeit !== true) {
+      throw Object.assign(new Error('This would forfeit your free month.'), { status: 409, code: 'forfeit_free_month', paper: fm.paper });
+    }
+    if (fm) await require('./freeMonth').forfeit(client, user.id, 'other_paper'); // lazy: freeMonth requires this module
     await client.query(
       `INSERT INTO coaching_profiles (user_id, invite_status, paper, target_date, date_is_exact, exam_booked,
                                       shift_pattern, shift_other, study_places, weekly_sessions, goal_set_at, wins_checked_at)
@@ -308,7 +318,7 @@ const ANSWERS = {
   },
   exam_date: {
     passed: { status: 'kept', reply: "Congratulations! That's a big one. I'd love to hear how it went, so reply to any of my emails and tell me. When you're ready, set your next goal.", link: '/goals', tell: 'passed' },
-    failed: { status: 'missed', reply: "That's not the end of anything. Plenty of good engineers needed a second go. Set your rewrite date and work from your weakest chapters first.", link: '/goals', tell: 'did not pass' },
+    failed: { status: 'missed', reply: "That's not the end of anything. Plenty of good engineers needed a second go. Set your rewrite date and work from your weakest chapters first. If you didn't pass, you may be able to get a free month, see https://fullsteamahead.ca/free-month", link: '/goals', tell: 'did not pass' },
     not_yet: { status: 'closed', reply: "No problem. Update your date so I check in at the right time.", link: '/goals' },
   },
 };
@@ -335,6 +345,15 @@ async function answerMessage(pool, user, messageId, answer, { notify = coachBot.
       `UPDATE coaching_commitments SET status = $2, resolved_at = now(),
               meta = meta || jsonb_build_object('answer', $3::text)
         WHERE id = $1`, [m.commitment_id, rule.status, answer]);
+  }
+  if (rule.tell === 'passed' && m.meta?.paper) {
+    // Passed: a banked free month on that paper is no longer needed.
+    const fm = require('./freeMonth'); // lazy: freeMonth requires this module
+    const { rows: [gr] } = await pool.query(`SELECT paper FROM free_month_grants WHERE user_id = $1`, [user.id]);
+    if (gr && gr.paper === m.meta.paper) {
+      await fm.forfeit(pool, user.id, 'passed')
+        .catch(err => console.error('[coaching] free month forfeit failed:', err.message));
+    }
   }
   if (rule.booked) {
     await pool.query(`UPDATE coaching_profiles SET exam_booked = true, updated_at = now() WHERE user_id = $1`, [user.id]);
