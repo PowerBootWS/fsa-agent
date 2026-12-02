@@ -15,7 +15,7 @@
 const { TZ } = require('./coaching');
 const { PAPERS_BY_CLASS } = require('../config/papersForClass');
 
-const RULES = { MIN_ACTIVE_DAYS: 12, WINDOW_DAYS: 60, MIN_PAPER_DAYS: 1, EXPIRY_MONTHS: 12, ACTIVATE_MAX_DAYS: 45, GRACE_DAYS: 30 };
+const RULES = { MIN_ACTIVE_DAYS: 12, WINDOW_DAYS: 60, MIN_PAPER_DAYS: 1, EXPIRY_MONTHS: 12, ACTIVATE_MAX_DAYS: 45 };
 
 const ELIGIBLE_CLASSES = ['second', 'third'];
 const FORFEIT_REASONS = ['passed', 'other_paper'];
@@ -114,14 +114,14 @@ async function computeScorecard(pool, userId, paper, examWrittenOn) {
 }
 
 /**
- * Old terms (approve and apply now) for a subscription that started before the
- * policy took effect, when the exam was written within GRACE_DAYS after it.
+ * Old terms (approve and apply now) for any claim whose exam was written before
+ * the policy took effect (Russ, 2026-12-02: cut off by exam date, nobody's
+ * sign-up date matters). Exams on or after the effective date use the new rules.
  */
-function isGrace(sub, examWrittenOn, effective = process.env.FREE_MONTH_POLICY_EFFECTIVE) {
+function isGrace(examWrittenOn, effective = process.env.FREE_MONTH_POLICY_EFFECTIVE) {
   if (!effective || !ISO_DATE.test(String(effective).trim())) return false;
-  if (!sub || !sub.activated_at || !examWrittenOn) return false;
-  const eff = String(effective).trim();
-  return localDate(sub.activated_at) < eff && examWrittenOn <= addDays(eff, RULES.GRACE_DAYS);
+  if (!examWrittenOn) return false;
+  return examWrittenOn < String(effective).trim();
 }
 
 async function grantForUser(pool, userId) {
@@ -178,7 +178,7 @@ async function createClaim(pool, { email, paper = null, examWrittenOn = null, ev
     `INSERT INTO free_month_grants (user_id, class_code, paper, status, grace, exam_written_on, evidence_ref, scorecard)
      VALUES ($1, $2, $3, 'under_review', $4, $5, $6, $7)
      ON CONFLICT (user_id) DO NOTHING RETURNING *`,
-    [user.id, sub.class_code, code, isGrace(sub, written), written, evidenceRef, scorecard]);
+    [user.id, sub.class_code, code, isGrace(written), written, evidenceRef, scorecard]);
   if (!grant) return conflict(await grantForUser(pool, user.id)); // lost a race with a concurrent claim
   return { status: 201, grant };
 }

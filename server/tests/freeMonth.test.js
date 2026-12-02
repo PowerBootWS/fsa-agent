@@ -79,7 +79,7 @@ afterAll(async () => { await pool.end(); });
 describe('RULES', () => {
   test('constants', () => {
     expect(fm.RULES).toEqual({
-      MIN_ACTIVE_DAYS: 12, WINDOW_DAYS: 60, MIN_PAPER_DAYS: 1, EXPIRY_MONTHS: 12, ACTIVATE_MAX_DAYS: 45, GRACE_DAYS: 30,
+      MIN_ACTIVE_DAYS: 12, WINDOW_DAYS: 60, MIN_PAPER_DAYS: 1, EXPIRY_MONTHS: 12, ACTIVATE_MAX_DAYS: 45,
     });
   });
 });
@@ -141,18 +141,15 @@ describe('computeScorecard', () => {
 });
 
 describe('isGrace', () => {
-  const sub = { activated_at: new Date('2026-10-01T18:00:00Z') };
-  test('pre-effective sub, exam within 30 days of effective', () => {
-    expect(fm.isGrace(sub, '2026-12-31', '2026-12-05')).toBe(true);
-    expect(fm.isGrace(sub, '2027-01-04', '2026-12-05')).toBe(true);
-    expect(fm.isGrace(sub, '2027-01-05', '2026-12-05')).toBe(false);
+  test('exam written before the effective date is grace, on or after is not', () => {
+    expect(fm.isGrace('2026-12-31', '2027-01-01')).toBe(true);
+    expect(fm.isGrace('2027-01-01', '2027-01-01')).toBe(false);
+    expect(fm.isGrace('2027-01-02', '2027-01-01')).toBe(false);
   });
-  test('sub activated on or after effective is not grace', () => {
-    expect(fm.isGrace({ activated_at: new Date('2026-12-05T18:00:00Z') }, '2026-12-20', '2026-12-05')).toBe(false);
-  });
-  test('unset effective is never grace', () => {
-    expect(fm.isGrace(sub, '2026-12-20', '')).toBe(false);
-    expect(fm.isGrace(sub, '2026-12-20', undefined)).toBe(false);
+  test('unset or malformed effective is never grace', () => {
+    expect(fm.isGrace('2026-12-20', '')).toBe(false);
+    expect(fm.isGrace('2026-12-20', undefined)).toBe(false);
+    expect(fm.isGrace('2026-12-20', '2027-1-1')).toBe(false);
   });
 });
 

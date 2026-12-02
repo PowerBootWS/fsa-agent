@@ -4,8 +4,8 @@ Nothing below has been run. Follow in order, with Russ's go-ahead. Default branc
 
 ## a. Russ approvals first
 - All student copy: policy page, terms paragraph, class-page and compare lines, onboarding line, policy-change notice, banked/on emails, Home card messages, the three reminder emails, card texts.
-- The usage bar (calibration in `/home/debian/.superpowers/sdd/2026-11-30-free-month-policy/task-12-report.md`).
-- The effective date (YYYY-MM-DD). It must be on or after the day the policy-change notice (step h) goes out: students are told before the new terms apply, never after. The apply script refuses a value that isn't `YYYY-MM-DD`.
+- Usage bar: **approved 2026-12-02 at 12 active days / 60** (as built). Review again in a few months against the number of requests.
+- Effective date: **approved 2027-01-01**. The notice (step h) must go out before then, so steps b to h finish by about Dec 18. Changeover is by exam date (Russ, 2026-12-02): an exam written before 2027-01-01 gets the old terms, whoever wrote it; nobody's sign-up date matters.
 
 ## b. Merge and push feat/free-month to master
 Repos: fsa-website, fsa-agent, fsa-webhook-listener, fsa-customer-support, fsa-nurture. Verify the branch in each main checkout first (other sessions switch branches), merge, then `git push origin master` and confirm against origin.
@@ -22,7 +22,7 @@ T=$(openssl rand -hex 32)
 add_var /home/debian/fsa-agent/.env FREE_MONTH_CLAIM_TOKEN "$T"
 add_var /home/debian/fsa-customer-support/.env FREE_MONTH_CLAIM_TOKEN "$T"
 add_var /home/debian/fsa-customer-support/.env FREE_MONTH_CLAIM_URL https://learn.fullsteamahead.ca/api/platform/free-month/internal/claim
-add_var /home/debian/fsa-agent/.env FREE_MONTH_POLICY_EFFECTIVE <YYYY-MM-DD>
+add_var /home/debian/fsa-agent/.env FREE_MONTH_POLICY_EFFECTIVE 2027-01-01
 ```
 If the token was already present in one file, make both files hold the same value. Verify both files (the apply script only checks fsa-agent/.env):
 ```bash
@@ -82,11 +82,21 @@ docker exec fsa-postgres psql -U postgres -d fsa_agent -c "DELETE FROM free_mont
 ## h. Policy-change notice (after the nurture deploy)
 Deviation from the planned order: `send-free-month-policy-notice.js` and its template are baked into the nurture image (Dockerfile does `COPY . .`), so it can only run after nurture is rebuilt, and nurture must follow 041. The script does not read `free_month_grants`. Same form as the leveled-exams send on 2026-11-23:
 ```bash
-docker exec fsa-nurture node scripts/send-free-month-policy-notice.js --effective-date <date> --dry-run
-docker exec fsa-nurture node scripts/send-free-month-policy-notice.js --effective-date <date> --to russ@fullsteamahead.ca
-docker exec fsa-nurture node scripts/send-free-month-policy-notice.js --effective-date <date> --live
+docker exec fsa-nurture node scripts/send-free-month-policy-notice.js --effective-date 2027-01-01 --dry-run
+docker exec fsa-nurture node scripts/send-free-month-policy-notice.js --effective-date 2027-01-01 --to russ@fullsteamahead.ca
+docker exec fsa-nurture node scripts/send-free-month-policy-notice.js --effective-date 2027-01-01 --live
 ```
 Check the russ@ copy (From, Reply-To, List-Unsubscribe) before `--live`. Re-run safe.
+
+## h2. Courtney Kennedy (user 318): only if she chose "save it for later"
+Russ's offer (email draft in the copy review): keep the free month starting Dec 25 as set up, or save it and switch it on later. The 041 backfill records her month as used, which is right if she keeps Dec 25.
+If she chose to save it, with Russ's go-ahead:
+1. **Before her Dec 25 renewal**, remove coupon `TbSulM67` from `sub_1UUVEUPIu0moGqy4unfeBNY1`. Ask her first whether she wants her plan running over the holidays; if not, set it to end Dec 25 (cancel at period end), and her saved month restarts her later through Apply.
+2. **After step e**, make her month a saved one for 2B1 (backup first):
+```bash
+docker exec fsa-postgres psql -U postgres -d fsa_agent -c "UPDATE free_month_grants SET status='banked', paper='2B1', decision='approve', decision_reason='Moved to save-for-later at her choice (Russ)', decided_at='2026-11-30', approved_at='2026-11-30', expires_at='2027-11-30', updated_at=now() WHERE user_id=318 AND legacy AND status='used' RETURNING id, status, expires_at"
+```
+Expect one row. Her Home card then shows the saved month and the reminder emails start.
 
 ## i. Support pipeline (only after g passes)
 ```bash
@@ -119,8 +129,7 @@ Update `wiki/projects/fsa-agent.md`, `fsa-nurture.md`, `fsa-customer-support.md`
 
 ## m. Known deferred items
 - Minor parked for Russ (copy): class-page "I'll give you an extra month" still reads unconditional; "If I say no, I'll tell you why" commitment.
-- Task 2 review: Approved. Minor fixed via resume: overstated grace line in notice template. Parked minor: send-before-record crash window in notice script (same pattern as sibling leveled-exams script; one-off run, low risk).
-- Task 2: complete (nurture 846210e..0561114, support bc997e6..d0c0434). Parked for Russ copy review: notice says "send your result within 30 days" vs spec "exam written within 30 days".
+- Notice rewritten 2026-12-02 (positive tone, exam-date changeover). Parked minor: send-before-record crash window in notice script (same pattern as sibling leveled-exams script; one-off run, low risk).
 - Task 4: complete (fsa-agent 25dad23..012db1f, review clean; minors parked: SQL interpolation of whitelisted values, forfeit reason not stored, sweep test counts loose).
 - Task 5: minor (deferred): applied-but-never-used (student cancels before renewal) still swept as used; consider listener alert.
 - Task 5: minor (deferred): pre-check active same-class row before comp create to avoid orphan free sub.

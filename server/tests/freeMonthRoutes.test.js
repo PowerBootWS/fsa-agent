@@ -184,7 +184,7 @@ describe('free month routes', () => {
   });
 
   it('grace claim card offers Approve + apply now', async () => {
-    process.env.FREE_MONTH_POLICY_EFFECTIVE = '2026-11-15';
+    process.env.FREE_MONTH_POLICY_EFFECTIVE = '2026-12-01';
     const s = await student(app, 'grace');
     await pool.query(
       `INSERT INTO coaching_profiles (user_id, invite_status, paper, target_date, date_is_exact, goal_set_at)
