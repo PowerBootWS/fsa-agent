@@ -3,7 +3,7 @@
 Nothing below has been run. Follow in order, with Russ's go-ahead. Default branch in all five repos is `master` (origin/HEAD is not set; checked via `git branch --show-current`).
 
 ## a. Russ approvals first
-- All student copy: policy page, terms paragraph, class-page and compare lines, onboarding line, policy-change notice, banked/on emails, Home card messages, the three reminder emails, card texts.
+- All student copy: **approved 2026-12-02** (review page https://claude.ai/artifact/DnhShYv8KYDMiCbDVySzEJ), with the suggested effort-based class-page line and "If I say no, I'll tell you why" kept.
 - Usage bar: **approved 2026-12-02 at 12 active days / 60** (as built). Review again in a few months against the number of requests.
 - Effective date: **approved 2027-01-01**. The notice (step h) must go out before then, so steps b to h finish by about Dec 18. Changeover is by exam date (Russ, 2026-12-02): an exam written before 2027-01-01 gets the old terms, whoever wrote it; nobody's sign-up date matters.
 
@@ -89,7 +89,7 @@ docker exec fsa-nurture node scripts/send-free-month-policy-notice.js --effectiv
 Check the russ@ copy (From, Reply-To, List-Unsubscribe) before `--live`. Re-run safe.
 
 ## h2. Courtney Kennedy (user 318): only if she chose "save it for later"
-Russ's offer (email draft in the copy review): keep the free month starting Dec 25 as set up, or save it and switch it on later. The 041 backfill records her month as used, which is right if she keeps Dec 25.
+Russ's offer (emailed from russ@ 2026-12-02, Gmail 1a2382470ef4c356): keep the free month starting Dec 25 as set up, or save it and switch it on later. The 041 backfill records her month as used, which is right if she keeps Dec 25.
 If she chose to save it, with Russ's go-ahead:
 1. **Before her Dec 25 renewal**, remove coupon `TbSulM67` from `sub_1UUVEUPIu0moGqy4unfeBNY1`. Ask her first whether she wants her plan running over the holidays; if not, set it to end Dec 25 (cancel at period end), and her saved month restarts her later through Apply.
 2. **After step e**, make her month a saved one for 2B1 (backup first):
@@ -128,7 +128,6 @@ Preview the Stripe invoice right after (expect $0). Watch `cancel_at` together w
 Update `wiki/projects/fsa-agent.md`, `fsa-nurture.md`, `fsa-customer-support.md`, `fsa-website.md`; append `## [YYYY-MM-DD] feature | Free month policy live` to `wiki/log.md`.
 
 ## m. Known deferred items
-- Minor parked for Russ (copy): class-page "I'll give you an extra month" still reads unconditional; "If I say no, I'll tell you why" commitment.
 - Notice rewritten 2026-12-02 (positive tone, exam-date changeover). Parked minor: send-before-record crash window in notice script (same pattern as sibling leveled-exams script; one-off run, low risk).
 - Task 4: complete (fsa-agent 25dad23..012db1f, review clean; minors parked: SQL interpolation of whitelisted values, forfeit reason not stored, sweep test counts loose).
 - Task 5: minor (deferred): applied-but-never-used (student cancels before renewal) still swept as used; consider listener alert.
