@@ -1,7 +1,9 @@
 // One chapter quiz or unit test of the Fourth Class course
-// (/course/:courseCode/test/:kind/:num, kind = chapter | unit). Starting
-// resumes an open attempt, so a refresh never uses another. No tutor here:
-// the server also refuses tutor chat while an attempt is open.
+// (/course/:courseCode/test/:kind/:num, kind = chapter | unit). A started
+// attempt counts as used, so nothing starts until the student clicks Start;
+// starting again resumes an open attempt, and answers chosen so far are kept
+// on this device until submit. No tutor here: the server also refuses tutor
+// chat while an attempt is open.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { postJson } from '../utils/api';
@@ -20,6 +22,11 @@ function secondsLeft(attempt) {
   return Math.max(0, Math.floor(attempt.limitSeconds - elapsed));
 }
 
+const savedKey = id => `fsa_course_answers_${id}`;
+function loadSaved(id) {
+  try { return JSON.parse(localStorage.getItem(savedKey(id)) || '{}') || {}; } catch { return {}; }
+}
+
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 export default function CourseTestPage() {
@@ -32,15 +39,21 @@ export default function CourseTestPage() {
   const submitting = useRef(false);
   const title = kind === 'unit' ? `Unit ${num} test` : `Chapter ${num} quiz`;
 
-  useEffect(() => {
-    const target = targetOf(kind, num);
-    if (!target) { setError('Unknown quiz.'); return; }
-    let live = true;
+  const [starting, setStarting] = useState(false);
+  const target = targetOf(kind, num);
+
+  function start() {
+    setStarting(true);
     postJson(`/api/course/${courseCode}/attempts`, target)
-      .then(a => { if (live) { setAttempt(a); setLeft(secondsLeft(a)); } })
-      .catch(err => { if (live) setError(err.message); });
-    return () => { live = false; };
-  }, [courseCode, kind, num]);
+      .then(a => { setAnswers(loadSaved(a.attemptId)); setAttempt(a); setLeft(secondsLeft(a)); })
+      .catch(err => setError(err.message));
+  }
+
+  useEffect(() => {
+    if (attempt && !result) {
+      try { localStorage.setItem(savedKey(attempt.attemptId), JSON.stringify(answers)); } catch { /* storage full or blocked */ }
+    }
+  }, [attempt, answers, result]);
 
   const submit = useCallback(async () => {
     if (!attempt || submitting.current) return;
@@ -48,20 +61,25 @@ export default function CourseTestPage() {
     try {
       const list = Object.entries(answers).map(([position, chosen]) => ({ position: Number(position), chosen }));
       setResult(await postJson(`/api/course/${courseCode}/attempts/${attempt.attemptId}/submit`, { answers: list }));
+      try { localStorage.removeItem(savedKey(attempt.attemptId)); } catch { /* ignore */ }
     } catch (err) {
       setError(err.message);
     }
   }, [attempt, answers, courseCode]);
 
+  // The clock ticks from the interval callback, which also auto-submits at 0
+  // through a ref to the latest submit (so it sends the latest answers).
+  const submitRef = useRef(submit);
+  useEffect(() => { submitRef.current = submit; }, [submit]);
   useEffect(() => {
     if (!attempt || result) return undefined;
-    const t = setInterval(() => setLeft(secondsLeft(attempt)), 1000);
+    const t = setInterval(() => {
+      const s = secondsLeft(attempt);
+      setLeft(s);
+      if (s === 0) submitRef.current();
+    }, 1000);
     return () => clearInterval(t);
   }, [attempt, result]);
-
-  useEffect(() => {
-    if (left === 0 && attempt && !result) submit();
-  }, [left, attempt, result, submit]);
 
   const back = <Link className="ct-back" to={`/course/${courseCode}`}>Back to course</Link>;
 
@@ -83,7 +101,19 @@ export default function CourseTestPage() {
       </div>
     );
   }
-  if (!attempt) return <div className="ct-page"><p className="ct-muted">Starting…</p></div>;
+  if (!target) return <div className="ct-page"><p className="ct-error">Unknown quiz.</p>{back}</div>;
+  if (!attempt) {
+    return (
+      <div className="ct-page">
+        <h1 className="ct-title">{title}</h1>
+        <p>Starting uses one of your attempts. If you already have one in progress, it picks up where you left off.</p>
+        <button type="button" className="ct-submit" onClick={start} disabled={starting}>
+          {starting ? 'Starting…' : 'Start'}
+        </button>
+        <div>{back}</div>
+      </div>
+    );
+  }
 
   const unanswered = attempt.questions.length - Object.keys(answers).length;
   function onSubmit() {

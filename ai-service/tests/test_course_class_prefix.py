@@ -17,6 +17,7 @@ from agents.orchestrator import _class_prefix  # noqa: E402
     ('C4A-3-2', 'C4A'),
     ('c4b-1-1', 'C4B'),
     ('C4A', 'C4A'),
+    (' C4A-1-1', 'C4A'),
     ('2B1-1-1', '2'),
     ('4A-1-1', '4'),
     ('12', None),

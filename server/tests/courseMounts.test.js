@@ -14,6 +14,17 @@
  *   /media              static                          requirePaperEntitlement(path segment 1)
  */
 process.env.USER_UPLOADS_DIR = process.env.USER_UPLOADS_DIR || '/tmp/fsa-test-user-uploads';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+// MEDIA_DIR is read at app load: a fixture tree holding one course file and one
+// 2nd Class file, so a traversal that reaches the static handler returns 200.
+const MEDIA = fs.mkdtempSync(path.join(os.tmpdir(), 'fsa-course-media-'));
+process.env.MEDIA_DIR = MEDIA;
+for (const dir of ['C4A-1-1', '2B1-1-1', 'C4A-9-1']) {
+  fs.mkdirSync(path.join(MEDIA, dir), { recursive: true });
+  fs.writeFileSync(path.join(MEDIA, dir, 'slide-000.mp3'), 'fixture');
+}
 jest.mock('axios');
 const axios = require('axios');
 const request = require('supertest');
@@ -59,6 +70,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  fs.rmSync(MEDIA, { recursive: true, force: true });
   await pool.query(`DELETE FROM course_enrollments WHERE user_id IN (SELECT id FROM platform_users WHERE email LIKE $1)`, [FIXTURE]);
   await deleteFixtureUsersByEmailLike(pool, FIXTURE);
   await pool.end();
@@ -129,5 +141,28 @@ describe('course students on the lesson/tutor mounts', () => {
   it('existing subscriber unaffected, and not let into the course', async () => {
     expect((await get('/api/v2/lesson/2B1-1-1', cookies.sub)).status).not.toBe(403);
     expect((await get('/api/v2/lesson/C4A-1-1', cookies.sub)).status).toBe(403);
+  });
+
+  it('course media: own unlocked file is served', async () => {
+    expect((await get('/media/C4A-1-1/slide-000.mp3', cookies.course)).status).toBe(200);
+  });
+
+  it.each([
+    '/media/C4A-1-1/../2B1-1-1/slide-000.mp3',
+    '/media/C4A-1-1/%2e%2e/2B1-1-1/slide-000.mp3',
+    '/media/C4A-1-1/%2E%2E%2F2B1-1-1/slide-000.mp3',
+    '/media///2B1-1-1/slide-000.mp3',
+    '/media/C4A-1-1/../C4A-9-1/slide-000.mp3',
+    '/media/C4A-1-1/x/slide-000.mp3',
+  ])('media path tricks never reach another folder: %s', async url => {
+    const res = await get(url, cookies.course);
+    expect([403, 404]).toContain(res.status);
+  });
+
+  it('chat forwards a trimmed lessonId and refuses a non-string one', async () => {
+    axios.post.mockResolvedValue({ data: { ok: true } });
+    expect((await post('/api/chat', cookies.course, { lessonId: ' C4A-1-1 ', message: 'hi' })).status).toBe(200);
+    expect(axios.post.mock.calls[0][1].lessonId).toBe('C4A-1-1');
+    expect((await post('/api/chat', cookies.course, { lessonId: ['C4A-1-1'], message: 'hi' })).status).toBe(400);
   });
 });

@@ -23,13 +23,18 @@ function renderTest() {
   );
 }
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+
+async function begin() {
+  fireEvent.click(await screen.findByRole('button', { name: /Start/ }));
+  return screen.findByText('Question 1?');
+}
 
 describe('CourseTestPage', () => {
   it('starts the attempt, submits answers and shows the result', async () => {
     const fetch = mockApi();
     renderTest();
-    expect(await screen.findByText('Question 1?')).toBeTruthy();
+    expect(await begin()).toBeTruthy();
     expect(screen.getAllByTestId('ct-question')).toHaveLength(10);
     const [url, init] = fetch.mock.calls[0];
     expect(url).toBe('/api/course/C4A/attempts');
@@ -49,7 +54,7 @@ describe('CourseTestPage', () => {
     // Real timers: started 899 s into a 900 s limit, so the clock hits 0 within ~1 s.
     const fetch = mockApi(started(new Date(Date.now() - 899 * 1000).toISOString()));
     renderTest();
-    await screen.findByText('Question 1?');
+    await begin();
     await waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u).endsWith('/submit'))).toBe(true), { timeout: 4000 });
     expect(await screen.findByText('70%')).toBeTruthy();
   });
@@ -57,8 +62,28 @@ describe('CourseTestPage', () => {
   it('renders no tutor', async () => {
     mockApi();
     const { container } = renderTest();
-    await screen.findByText('Question 1?');
+    await begin();
     expect(container.querySelector('.tutor-panel, [data-testid="tutor-panel"]')).toBeNull();
     expect(screen.queryByText(/AI Tutor/i)).toBeNull();
+  });
+
+  it('opening the page starts nothing until the student clicks Start', async () => {
+    const fetch = mockApi();
+    renderTest();
+    await screen.findByRole('button', { name: /Start/ });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.getByText(/uses one of your attempts/)).toBeTruthy();
+  });
+
+  it('answers chosen so far survive a page reload', async () => {
+    mockApi();
+    const first = renderTest();
+    await begin();
+    fireEvent.click(screen.getAllByLabelText('Bravo')[0]);
+    first.unmount();
+    renderTest();
+    await begin();
+    expect(screen.getAllByLabelText('Bravo')[0].checked).toBe(true);
+    expect(screen.getAllByLabelText('Alpha')[0].checked).toBe(false);
   });
 });

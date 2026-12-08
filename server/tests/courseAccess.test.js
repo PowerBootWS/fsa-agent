@@ -102,6 +102,26 @@ describe('checkCourseContent', () => {
   });
 });
 
+describe('tutor off across both courses', () => {
+  let otherEnrollment;
+  afterEach(async () => {
+    if (otherEnrollment) await pool.query('DELETE FROM course_enrollments WHERE id = $1', [otherEnrollment]);
+    otherEnrollment = null;
+  });
+
+  it('an open C4B attempt turns off the tutor on C4A lessons too', async () => {
+    const { rows: [e] } = await pool.query(
+      `INSERT INTO course_enrollments (user_id, course_code, status, intake_date, access_expires_at)
+       VALUES ($1,'C4B','active','2026-12-01', now() + interval '6 months') RETURNING id`, [userId]);
+    otherEnrollment = e.id;
+    await pool.query(
+      `INSERT INTO course_attempts (enrollment_id, kind, chapter_num, attempt_no, item_ids, started_at)
+       VALUES ($1,'chapter_quiz',1,1, ARRAY[1,2,3], now() - interval '1 minute')`, [e.id]);
+    const r = await checkCourseContent(userId, 'C4A-1-1', { db: pool, now: NOW, forTutor: true });
+    expect(r.status).toBe(423);
+  });
+});
+
 describe('requirePaperEntitlement delegates course codes', () => {
   const app = express();
   app.use((req, _res, next) => { req.user = { id: userId }; next(); });

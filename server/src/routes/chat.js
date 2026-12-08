@@ -62,7 +62,17 @@ function cleanExercise(ex) {
 
 // Send message to Tutor Agent
 // forTutor: a course student's tutor is off while a quiz or test is open (423).
-router.post('/', requirePaperEntitlement(req => req.body && req.body.lessonId, { forTutor: true }), async (req, res) => {
+// lessonId must be a string, and is trimmed before the entitlement check, so
+// the code the gate approved is exactly the code the tutor scopes its search to.
+function cleanLessonId(req, res, next) {
+  const id = req.body && req.body.lessonId;
+  if (id === undefined || id === null) return next();
+  if (typeof id !== 'string' && typeof id !== 'number') return res.status(400).json({ error: 'Invalid lessonId' });
+  if (typeof id === 'string') req.body.lessonId = id.trim();
+  return next();
+}
+
+router.post('/', cleanLessonId, requirePaperEntitlement(req => req.body && req.body.lessonId, { forTutor: true }), async (req, res) => {
   try {
     const { lessonId, message, examConfig, slideNumber, screenQuestion, exercise, elapsedSeconds } = req.body;
     // The session owner, never the body: the tutor now reads saved transcripts

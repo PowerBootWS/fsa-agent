@@ -36,9 +36,11 @@ async function checkCourseContent(userId, code, { db, now = new Date(), forTutor
     if (chapter.state === 'locked') return { ok: false, status: 403, error: LOCKED };
   }
   if (forTutor) {
+    // Any of the student's courses: an open C4A test also closes the C4B tutor.
     const { rows } = await db.query(
-      `SELECT started_at, submitted_at, item_ids FROM course_attempts
-        WHERE enrollment_id = $1 AND submitted_at IS NULL`, [enrollment.id]);
+      `SELECT a.started_at, a.submitted_at, a.item_ids FROM course_attempts a
+         JOIN course_enrollments e ON e.id = a.enrollment_id
+        WHERE e.user_id = $1 AND a.submitted_at IS NULL`, [userId]);
     if (rows.some(r => isOpenAttempt(r, now))) return { ok: false, status: 423, error: TUTOR_OFF };
   }
   return { ok: true, status: 200, enrollment };

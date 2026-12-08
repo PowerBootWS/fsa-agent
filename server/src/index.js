@@ -290,6 +290,16 @@ app.use(
   requireAuth,
   // Subscribers, or Fourth Class course students (their own course only, below).
   requireSubscriptionOrCourse,
+  // The entitlement check below reads the first path segment, but the static
+  // handler resolves '..', encoded slashes and empty segments itself, so
+  // '/media/C4A-1-1/..%2F2B1-1-1/x.mp3' or '/media///2B1-1-1/x.mp3' reached
+  // another paper's folder (Plan 2 review). Only '/<lesson code>/<file>' passes.
+  (req, res, next) => {
+    let p;
+    try { p = decodeURIComponent(req.path); } catch { p = ''; }
+    const ok = /^\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(p) && !p.includes('..');
+    return ok ? next() : res.status(404).json({ error: 'Not found' });
+  },
   // Media folders are named by lesson code ('2A1-3-2/...'): a student only gets
   // the media of papers their class includes. Audit 2026-10-21.
   requirePaperEntitlement(req => req.path.split('/')[1]),
