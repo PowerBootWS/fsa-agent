@@ -182,9 +182,27 @@ async function freezeForm(id, by, { db = pool } = {}) {
     for (const u of new Set([...Object.keys(want), ...Object.keys(have)])) {
       if ((want[u] || 0) !== (have[u] || 0)) reasons.push(`Unit ${u}: blueprint ${want[u] || 0}, form has ${have[u] || 0}.`);
     }
+    if (f.kind === 'final') {
+      // Spec §5 sizing: a final question sits on at most 2 live final forms. Other
+      // versions of this form are excluded: freezing this one retires them.
+      const { rows: [{ n }] } = await client.query(
+        `SELECT count(*)::int AS n FROM course_form_items fi
+          WHERE fi.form_id = $1
+            AND (SELECT count(*) FROM course_form_items x JOIN course_forms g ON g.id = x.form_id
+                  WHERE x.item_id = fi.item_id AND g.kind = 'final' AND g.status <> 'retired' AND g.id <> $1
+                    AND NOT (g.course_code = $2 AND g.form_label = $3)) >= $4`,
+        [f.id, f.course_code, f.form_label, MAX_FINAL_FORMS_PER_ITEM]);
+      if (n > 0) reasons.push(`${n} question${n === 1 ? '' : 's'} would be on more than ${MAX_FINAL_FORMS_PER_ITEM} live final forms.`);
+    }
     if (reasons.length) throw new HttpError(422, { error: 'This form cannot be frozen yet.', reasons });
     const { rows: [out] } = await client.query(
       `UPDATE course_forms SET status = 'frozen', frozen_at = now(), frozen_by = $2 WHERE id = $1 RETURNING *`, [f.id, by]);
+    // A new version replaces the one before it: only one version of a form is in service.
+    await client.query(
+      `UPDATE course_forms SET status = 'retired', retired_at = now(), retired_by = $2, retire_reason = $3
+        WHERE course_code = $4 AND kind = $5 AND unit_num IS NOT DISTINCT FROM $6 AND form_label = $7
+          AND id <> $1 AND status = 'frozen'`,
+      [f.id, by, `Superseded by v${f.version}`, f.course_code, f.kind, f.unit_num, f.form_label]);
     return out;
   });
 }

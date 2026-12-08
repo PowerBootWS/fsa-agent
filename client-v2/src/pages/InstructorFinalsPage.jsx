@@ -46,7 +46,9 @@ export default function InstructorFinalsPage() {
     act(`/api/course/admin/invigilators/${i.id}/decision`, { approve, note }, approve ? 'Approved.' : 'Rejected.');
   };
   const decideSitting = (s, accept) => {
-    const note = window.prompt(accept ? 'Note (optional):' : 'Why is this sitting void?');
+    const reported = !!s.attestation;
+    const note = window.prompt(!accept ? 'Why is this sitting void?'
+      : reported ? 'Note (optional):' : 'No invigilator report. Why accept it anyway?');
     if (note === null) return;
     act(`/api/course/admin/sittings/${s.id}/decision`, { accept, note }, accept ? 'Sitting accepted.' : 'Sitting voided.');
   };
@@ -107,7 +109,7 @@ export default function InstructorFinalsPage() {
                         {['booked', 'locked'].includes(s.status) && (
                           <button type="button" className="if-btn if-btn--ghost" onClick={() => reissue(s)}>Reissue code</button>
                         )}
-                        {['flagged', 'submitted'].includes(s.status) && (
+                        {['flagged', 'submitted', 'in_progress'].includes(s.status) && (
                           <>
                             <button type="button" className="if-btn" onClick={() => decideSitting(s, true)}>Accept</button>
                             <button type="button" className="if-btn if-btn--ghost" onClick={() => decideSitting(s, false)}>Void</button>

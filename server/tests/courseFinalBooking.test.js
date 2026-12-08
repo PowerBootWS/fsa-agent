@@ -212,3 +212,24 @@ describe('final booking routes', () => {
     expect((await post(`/api/course/C4A/final/sittings/${book.body.id}/cancel`, cookies.ready, {})).status).toBe(200);
   });
 });
+
+describe('booking review fixes', () => {
+  beforeEach(async () => {
+    await pool.query(`INSERT INTO course_invigilators (enrollment_id, name, organization, email, status)
+      VALUES ($1,'Ann Approved','Library','ann@example.com','approved')`, [E.id]);
+  });
+  const invOf = async () => (await pool.query(`SELECT id FROM course_invigilators WHERE enrollment_id = $1`, [E.id])).rows[0].id;
+
+  it('the last calendar day of access cannot be booked (the exam could run past midnight)', async () => {
+    const lastDay = albertaDate(new Date(new Date(E.access_expires_at).getTime() - 1000));
+    const e = await finals.bookSitting(E, { invigilatorId: await invOf(), sittingDate: lastDay }, { db: pool, now: NOW }).catch(x => x);
+    expect(e.status).toBe(400);
+  });
+
+  it('a failed release-code email alerts the owner', async () => {
+    email.sendEmail.mockRejectedValueOnce(new Error('gmail down'));
+    await finals.bookSitting(E, { invigilatorId: await invOf(), sittingDate: dayOffset(3) }, { db: pool, now: NOW });
+    expect(telegram.notifyOwner).toHaveBeenCalledWith(expect.stringMatching(/release code/i));
+  });
+});
+

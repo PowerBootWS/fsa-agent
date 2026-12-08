@@ -15,9 +15,12 @@ cd /home/debian/fsa-agent
 grep -q '^STRIPE_PRICE_COURSE_FINAL_REWRITE_ID=.' /home/debian/fsa-agent/.env || {
   echo "STOP: STRIPE_PRICE_COURSE_FINAL_REWRITE_ID is not set in /home/debian/fsa-agent/.env."
   echo "Create the rewrite product and price in Stripe and add its price id there first."; exit 1; }
-grep -q "course_final_rewrite" /home/debian/fsa-webhook-listener/src/handlers/stripe.js || {
-  echo "STOP: fsa-webhook-listener does not have the course rewrite branch."
-  echo "Merge feat/course-final-rewrite into its master first."; exit 1; }
+# The listener image is built from its working tree, so check that tree is master and has the branch.
+L=/home/debian/fsa-webhook-listener
+[ "$(git -C "$L" branch --show-current)" = master ] && git -C "$L" diff --quiet HEAD -- src/handlers/stripe.js \
+  && git -C "$L" show master:src/handlers/stripe.js | grep -q "course_final_rewrite" || {
+  echo "STOP: fsa-webhook-listener must be on master, with feat/course-final-rewrite merged and no local edits to stripe.js."
+  exit 1; }
 sudo /usr/local/bin/fsa-backup.sh daily | tail -1
 docker exec -i fsa-postgres psql -U postgres -d fsa_agent -v ON_ERROR_STOP=1 -q < server/migrations/042_fourth_class_course.sql
 docker exec -i fsa-postgres psql -U postgres -d fsa_agent -v ON_ERROR_STOP=1 -q < server/migrations/043_course_final_exam.sql

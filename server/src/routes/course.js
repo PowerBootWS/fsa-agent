@@ -10,6 +10,7 @@ const { startAttempt, submitAttempt, getAttempt, HttpError } = require('../servi
 const forms = require('../services/course/forms');
 const finals = require('../services/course/finals');
 const rewrites = require('../services/course/rewrites');
+const { openFinalAttemptId, FINAL_ON } = require('../services/course/access');
 
 const router = express.Router();
 
@@ -201,7 +202,18 @@ router.post('/:courseCode/final/start', ...studentRoute(requireCurrentEnrollment
   return res.status(out.resumed ? 200 : 201).json(out);
 }));
 
-router.post('/:courseCode/attempts', requireCurrentEnrollment, async (req, res) => {
+// During an open final only the final itself stays reachable: no new quiz, no past one.
+const closedDuringFinal = async (req, res, next) => {
+  try {
+    const finalId = await openFinalAttemptId(req.user.id, pool);
+    if (finalId !== null && String(finalId) !== String(req.params.id)) return res.status(423).json({ error: FINAL_ON });
+    return next();
+  } catch (err) {
+    return sendError(res, err, 'check exam status');
+  }
+};
+
+router.post('/:courseCode/attempts', requireCurrentEnrollment, closedDuringFinal, async (req, res) => {
   try {
     const out = await startAttempt(req.courseEnrollment, req.body || {});
     return res.status(out.resumed ? 200 : 201).json(out);
@@ -210,7 +222,7 @@ router.post('/:courseCode/attempts', requireCurrentEnrollment, async (req, res) 
   }
 });
 
-router.get('/:courseCode/attempts/:id', requireCurrentEnrollment, async (req, res) => {
+router.get('/:courseCode/attempts/:id', requireCurrentEnrollment, closedDuringFinal, async (req, res) => {
   try {
     return res.json(await getAttempt(req.courseEnrollment, req.params.id));
   } catch (err) {

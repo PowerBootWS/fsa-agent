@@ -27,7 +27,7 @@ function attemptDeadline(row) {
 // Every unsubmitted attempt of the user, across all their courses, with its limit.
 async function unsubmittedAttempts(userId, db) {
   const { rows } = await db.query(
-    `SELECT a.kind, a.started_at, a.submitted_at, a.item_ids,
+    `SELECT a.id, a.kind, a.started_at, a.submitted_at, a.item_ids,
             CASE WHEN a.kind = 'final' THEN f.time_limit_minutes * 60 END AS limit_seconds
        FROM course_attempts a
        JOIN course_enrollments e ON e.id = a.enrollment_id
@@ -37,10 +37,15 @@ async function unsubmittedAttempts(userId, db) {
 }
 
 // True while the user is writing a final: everything course-side and the tutor close.
-async function hasOpenFinal(userId, db, now = new Date()) {
-  if (!userId) return false;
+async function openFinalAttemptId(userId, db, now = new Date()) {
+  if (!userId) return null;
   const rows = await unsubmittedAttempts(userId, db);
-  return rows.some(r => r.kind === 'final' && isOpenAttempt(r, now));
+  const open = rows.find(r => r.kind === 'final' && isOpenAttempt(r, now));
+  return open ? open.id : null;
+}
+
+async function hasOpenFinal(userId, db, now = new Date()) {
+  return (await openFinalAttemptId(userId, db, now)) !== null;
 }
 
 // Unsubmitted and still inside its time limit plus grace. Past that it is closed.
@@ -71,4 +76,4 @@ async function checkCourseContent(userId, code, { db, now = new Date(), forTutor
   return { ok: true, status: 200, enrollment };
 }
 
-module.exports = { checkCourseContent, isOpenAttempt, attemptDeadline, attemptLimitSeconds, hasOpenFinal, FINAL_ON, SECONDS_PER_QUESTION, SUBMIT_GRACE_SECONDS };
+module.exports = { checkCourseContent, isOpenAttempt, attemptDeadline, attemptLimitSeconds, hasOpenFinal, openFinalAttemptId, FINAL_ON, SECONDS_PER_QUESTION, SUBMIT_GRACE_SECONDS };

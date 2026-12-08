@@ -154,7 +154,12 @@ async function getAttempt(enrollment, attemptId, { db = pool, now = new Date() }
   const submitted = !!row.submitted_at;
   const scorePct = row.score_pct === null ? null : Number(row.score_pct);
   // Final forms are reused across students: never any per-question result.
-  if (row.kind === 'final') return present(db, row, { submitted, open: isOpenAttempt(row, now), scorePct, provisional: true });
+  // Questions only while the final is open: after it, the reused form must not
+  // be readable from home.
+  if (row.kind === 'final') {
+    if (isOpenAttempt(row, now)) return present(db, row, { submitted, open: true, scorePct, provisional: true });
+    return { attemptId: row.id, attemptNo: row.attempt_no, kind: 'final', startedAt: row.started_at, submitted, open: false, scorePct, provisional: true };
+  }
   return present(db, row, {
     submitted,
     open: isOpenAttempt(row, now),

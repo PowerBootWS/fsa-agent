@@ -130,6 +130,27 @@ describe('form builder service', () => {
     expect(b.items.map(i => i.itemId)).toEqual(a.items.map(i => i.itemId));
   });
 
+  it('freezing a new version retires the version it replaces', async () => {
+    const f = await draft(`${LABEL}1`);
+    await forms.freezeForm(f.id, 'admin@example.com', { db: pool });
+    const v2 = await forms.newVersion(f.id, 'admin@example.com', 'fix typo', { db: pool });
+    await forms.freezeForm(v2.id, 'admin@example.com', { db: pool });
+    const { rows: [old] } = await pool.query('SELECT status, retire_reason FROM course_forms WHERE id = $1', [f.id]);
+    expect(old).toMatchObject({ status: 'retired', retire_reason: 'Superseded by v2' });
+  });
+
+  it('freeze refuses a final form that would put a question on a third live final form', async () => {
+    await draft(`${LABEL}A`, bp(6, 0));
+    await draft(`${LABEL}B`, bp(6, 0));
+    const c = await draft(`${LABEL}C`, bp(0, 1));
+    // Swap a unit 1 question (already on A and B) in by hand, bypassing the draw.
+    await pool.query(`DELETE FROM course_form_items WHERE form_id = $1`, [c.id]);
+    await pool.query(`UPDATE course_forms SET blueprint = '{"units":{"1":1}}' WHERE id = $1`, [c.id]);
+    await pool.query(`INSERT INTO course_form_items (form_id, position, item_id) VALUES ($1,1,$2)`, [c.id, items[1][0]]);
+    const e = await expectHttp(forms.freezeForm(c.id, 'admin@example.com', { db: pool }), 422);
+    expect(e.body.reasons.join(' ')).toMatch(/more than 2 live final forms/);
+  });
+
   it('retire needs a reason', async () => {
     const f = await draft(`${LABEL}1`);
     await expectHttp(forms.retireForm(f.id, 'admin@example.com', ' ', { db: pool }), 400);

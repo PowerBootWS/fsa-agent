@@ -103,6 +103,8 @@ app.get('/health', (req, res) => {
 
 // Auth middleware
 const requireAuth = require('./middleware/requireAuth');
+// Closes study paths while a Fourth Class final is open (spec §5).
+const refuseDuringFinal = require('./middleware/refuseDuringFinal');
 const requireActiveSubscription = require('./middleware/requireActiveSubscription');
 const requireSubscriptionOrCourse = require('./middleware/requireSubscriptionOrCourse');
 const { requirePaperEntitlement } = require('./middleware/requirePaperEntitlement');
@@ -133,19 +135,7 @@ app.use('/api', limiter);
 const requireLearnHost = require('./middleware/requireLearnHost');
 app.use('/api', requireLearnHost);
 app.use('/api/validate', validateRouter);
-app.use('/api/lesson', requireAuth, requireActiveSubscription, lessonRouter);
-// While a Fourth Class final is open the tutor is off for every paper (spec §5).
-const { hasOpenFinal, FINAL_ON } = require('./services/course/access');
-const { pool: finalPool } = require('./services/database');
-async function refuseDuringFinal(req, res, next) {
-  try {
-    if (await hasOpenFinal(req.user && req.user.id, finalPool)) return res.status(423).json({ error: FINAL_ON });
-    return next();
-  } catch (err) {
-    console.error('final lockout check failed:', err.message);
-    return res.status(500).json({ error: 'Could not check exam status' });
-  }
-}
+app.use('/api/lesson', requireAuth, refuseDuringFinal, requireActiveSubscription, lessonRouter);
 app.use('/api/chat', requireAuth, refuseDuringFinal, requireSubscriptionOrCourse, chatRouter);
 // Invigilator attestation for a Fourth Class final: no account, the emailed token is the credential.
 app.use('/api/invigilate', require('./routes/invigilate'));
@@ -157,7 +147,7 @@ app.use('/api/invigilate', require('./routes/invigilate'));
 app.use('/api/progress', requireAuth, requireActiveSubscription, progressRouter);
 // Practice exam / chapter quiz attempt history (Phase B, 2026-11-10).
 const attemptsRouter = require('./routes/attempts');
-app.use('/api/attempts', requireAuth, requireActiveSubscription, attemptsRouter);
+app.use('/api/attempts', requireAuth, refuseDuringFinal, requireActiveSubscription, attemptsRouter);
 // Behind requireAuth but NOT requireActiveSubscription: how a lapsed
 // subscriber behaves in the weeks before they leave is exactly the thing
 // worth being able to see (backlog #113).
@@ -211,16 +201,16 @@ app.use('/api/internal/course', require('./routes/courseInternal'));
 // v2 routes
 const v2LessonRouter = require('./routes/v2/lesson');
 const { gateLessonAccess } = require('./middleware/platformGate');
-app.use('/api/v2/lesson', requireAuth, requireSubscriptionOrCourse, gateLessonAccess, v2LessonRouter);
+app.use('/api/v2/lesson', requireAuth, refuseDuringFinal, requireSubscriptionOrCourse, gateLessonAccess, v2LessonRouter);
 
 const v2SessionRouter = require('./routes/v2/session');
-app.use('/api/v2/session', requireAuth, requireSubscriptionOrCourse, v2SessionRouter);
+app.use('/api/v2/session', requireAuth, refuseDuringFinal, requireSubscriptionOrCourse, v2SessionRouter);
 
 const v2CheckpointRouter = require('./routes/v2/checkpoint');
-app.use('/api/v2/checkpoint', requireAuth, requireSubscriptionOrCourse, v2CheckpointRouter);
+app.use('/api/v2/checkpoint', requireAuth, refuseDuringFinal, requireSubscriptionOrCourse, v2CheckpointRouter);
 
 const v2CourseRouter = require('./routes/v2/course');
-app.use('/api/v2/course', requireAuth, requireSubscriptionOrCourse, v2CourseRouter);
+app.use('/api/v2/course', requireAuth, refuseDuringFinal, requireSubscriptionOrCourse, v2CourseRouter);
 
 const v2ProgressRouter = require('./routes/v2/progress');
 app.use('/api/v2/progress', requireAuth, requireSubscriptionOrCourse, v2ProgressRouter);
@@ -303,6 +293,7 @@ const MEDIA_DIR = process.env.MEDIA_DIR || '/srv/fsa-media';
 app.use(
   '/media',
   requireAuth,
+  refuseDuringFinal,
   // Subscribers, or Fourth Class course students (their own course only, below).
   requireSubscriptionOrCourse,
   // The entitlement check below reads the first path segment, but the static

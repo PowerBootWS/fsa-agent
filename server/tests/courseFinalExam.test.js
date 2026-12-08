@@ -274,8 +274,99 @@ describe('exam mode routes', () => {
   });
 
   it('admin decision route needs admin', async () => {
-    const id = await bookToday({ status: 'submitted' });
+    const id = await bookToday({ status: 'flagged' });
     expect((await post(`/api/course/admin/sittings/${id}/decision`, cookies.student, { accept: true })).status).toBe(403);
     expect((await post(`/api/course/admin/sittings/${id}/decision`, cookies.admin, { accept: true })).status).toBe(200);
+  });
+});
+
+describe('review fixes', () => {
+  async function finalAttempt({ hoursAgo = 0, submitted = false, label = 'F01', enrollmentId = E.id } = {}) {
+    const started = new Date(NOW.getTime() - hoursAgo * 3600e3);
+    const { rows: [a] } = await pool.query(
+      `INSERT INTO course_attempts (enrollment_id, kind, attempt_no, form_id, item_ids, started_at, submitted_at, score_pct)
+       VALUES ($1,'final',(SELECT coalesce(max(attempt_no),0)+1 FROM course_attempts WHERE enrollment_id = $1 AND kind = 'final'),$2,$3,$4,$5,$6) RETURNING id`,
+      [enrollmentId, formItems[label].id, formItems[label].items, started, submitted ? started : null, submitted ? 67 : null]);
+    return a.id;
+  }
+
+  it('a final read after submit or after time is up carries no questions', async () => {
+    await bookToday();
+    const start = await finals.startFinal(E, { code: CODE }, opts());
+    const open = await getAttempt(E, start.attemptId, opts());
+    expect(open.questions).toHaveLength(3);
+    await submitAttempt(E, start.attemptId, answers(start, 2), opts());
+    const after = await getAttempt(E, start.attemptId, opts());
+    expect(after).not.toHaveProperty('questions');
+    expect(after).toMatchObject({ submitted: true, provisional: true });
+    const expired = await finalAttempt({ hoursAgo: 5 });
+    expect(await getAttempt(E, expired, opts())).not.toHaveProperty('questions');
+    const res = await request(app).get(`/api/course/C4A/attempts/${expired}`).set('Host', LEARN).set('Cookie', cookies.student);
+    expect(JSON.stringify(res.body)).not.toMatch(/course-fex fixture/);
+  });
+
+  it('a timed-out in_progress sitting can be voided; an open one cannot', async () => {
+    const live = await bookToday({ status: 'in_progress' });
+    await pool.query('UPDATE course_final_sittings SET attempt_id = $2 WHERE id = $1', [live, await finalAttempt({ hoursAgo: 0 })]);
+    await expectHttp(finals.decideSitting(live, { accept: false, note: 'x', by: 'admin' }, opts()), 409);
+    await pool.query(`DELETE FROM course_final_sittings WHERE id = $1`, [live]);
+    await pool.query(`DELETE FROM course_attempts WHERE enrollment_id = $1 AND kind = 'final'`, [E.id]);
+    const dead = await bookToday({ status: 'in_progress' });
+    await pool.query('UPDATE course_final_sittings SET attempt_id = $2 WHERE id = $1', [dead, await finalAttempt({ hoursAgo: 5 })]);
+    await finals.decideSitting(dead, { accept: false, note: 'walked out', by: 'admin' }, opts());
+    expect((await sittingRow(dead)).status).toBe('voided');
+    expect((await loadProgress(E, pool, NOW)).final.state).not.toBe('pending');
+  });
+
+  it('accepting a sitting with no invigilator report waits for the attestation window and needs a note', async () => {
+    const id = await bookToday({ status: 'submitted' });
+    await pool.query('UPDATE course_final_sittings SET attempt_id = $2 WHERE id = $1', [id, await finalAttempt({ submitted: true })]);
+    await expectHttp(finals.decideSitting(id, { accept: true, note: 'ok', by: 'admin' }, opts()), 409);
+    const later = { now: new Date(NOW.getTime() + 9 * 86400e3) };
+    await expectHttp(finals.decideSitting(id, { accept: true, by: 'admin' }, opts(later)), 400);
+    await finals.decideSitting(id, { accept: true, note: 'invigilator unreachable, confirmed by phone', by: 'admin' }, opts(later));
+    expect((await sittingRow(id)).status).toBe('accepted');
+  });
+
+  it('never assigns another version of a form label already written, even under an earlier enrollment', async () => {
+    const { rows: [v2] } = await pool.query(
+      `INSERT INTO course_forms (course_code, kind, form_label, version, status, time_limit_minutes, blueprint)
+       VALUES ('C4A','final','FEX-F01',2,'frozen',60,'{"units":{"1":3}}') RETURNING id`);
+    formIds.push(v2.id);
+    for (let p = 1; p <= 3; p++) {
+      await pool.query(`INSERT INTO course_form_items (form_id, position, item_id) VALUES ($1,$2,$3)`, [v2.id, p, formItems.F01.items[p - 1]]);
+    }
+    const { rows: [old] } = await pool.query(
+      `INSERT INTO course_enrollments (user_id, course_code, status, intake_date, access_expires_at)
+       VALUES ($1,'C4A','expired','2025-01-01','2026-01-01') RETURNING id`, [E.user_id]);
+    try {
+      await finalAttempt({ submitted: true, label: 'F01', enrollmentId: old.id });
+      await finalAttempt({ submitted: true, label: 'F02' });
+      await pool.query(`INSERT INTO course_final_rewrites (enrollment_id, source, granted_by, reason) VALUES ($1,'instructor','t','t')`, [E.id]);
+      await bookToday();
+      await expectHttp(finals.startFinal(E, { code: CODE }, opts({ rng: () => 0.99 })), 503);
+    } finally {
+      await pool.query('DELETE FROM course_enrollments WHERE id = $1', [old.id]);
+      await pool.query('DELETE FROM course_forms WHERE id = $1', [v2.id]);
+    }
+  });
+
+  it('during an open final: exam-prep content, past quizzes and new quizzes are closed too', async () => {
+    const { rows: [quiz] } = await pool.query(
+      `SELECT id FROM course_attempts WHERE enrollment_id = $1 AND kind = 'chapter_quiz' LIMIT 1`, [E.id]);
+    await bookToday();
+    const start = await request(app).post('/api/course/C4A/final/start').set('Host', LEARN).set('Cookie', cookies.student).send({ code: CODE });
+    expect(start.status).toBe(201);
+    const get = p => request(app).get(p).set('Host', LEARN).set('Cookie', cookies.student);
+    expect((await get('/api/v2/lesson/4A-1-1')).status).toBe(423);
+    expect((await get('/api/lesson/4A-1-1')).status).toBe(423);
+    expect((await get('/api/attempts')).status).toBe(423);
+    expect((await get('/media/4A-1-1/slide-000.mp3')).status).toBe(423);
+    expect((await get(`/api/course/C4A/attempts/${quiz.id}`)).status).toBe(423);
+    expect((await request(app).post('/api/course/C4A/attempts').set('Host', LEARN).set('Cookie', cookies.student)
+      .send({ kind: 'chapter_quiz', chapterNum: 1 })).status).toBe(423);
+    // The final itself stays reachable.
+    expect((await get(`/api/course/C4A/attempts/${start.body.attemptId}`)).status).toBe(200);
+    expect((await get('/api/course/C4A/final')).status).toBe(200);
   });
 });

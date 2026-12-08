@@ -37,6 +37,16 @@ describe('InstructorFinalsPage', () => {
     expect(screen.queryByRole('button', { name: 'Reissue code' })).toBeNull();
   });
 
+  it('a finished sitting without a report can be voided from in_progress', async () => {
+    const stuck = { ...data, nominations: [], sittings: [{ ...data.sittings[0], status: 'in_progress', attestation: null }] };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => (init?.method === 'POST'
+      ? respond({ ok: true }) : respond(stuck)));
+    vi.spyOn(window, 'prompt').mockReturnValue('Time ran out, no report');
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Void' }));
+    await waitFor(() => expect(fetch.mock.calls.some(([u]) => u === '/api/course/admin/sittings/11/decision')).toBe(true));
+  });
+
   it('grants a free rewrite with a reason', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => (init?.method === 'POST'
       ? respond({ id: 1 }, 201) : respond(data)));

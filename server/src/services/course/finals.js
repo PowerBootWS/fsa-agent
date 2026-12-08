@@ -166,10 +166,18 @@ async function sendRelease(db, sitting, code, token) {
        JOIN course_enrollments e ON e.id = s.enrollment_id JOIN course_invigilators i ON i.id = s.invigilator_id
       WHERE s.id = $1`, [sitting.id]);
   const student = await studentOf(db, x);
-  await mailSafely(mail.sendCourseInvigilatorRelease({
-    to: x.inv_email, invigilatorName: x.inv_name, studentName: student.fullName,
-    courseName: COURSE_NAMES[x.course_code], sittingDate: sitting.sitting_date, code, link: `${BASE_URL}/invigilate/${token}`,
-  }));
+  // The invigilator is the only one who gets the code: if this email fails the
+  // student cannot start on the day, so tell the owner instead of only logging.
+  try {
+    await mail.sendCourseInvigilatorRelease({
+      to: x.inv_email, invigilatorName: x.inv_name, studentName: student.fullName,
+      courseName: COURSE_NAMES[x.course_code], sittingDate: sitting.sitting_date, code, link: `${BASE_URL}/invigilate/${token}`,
+    });
+  } catch (err) {
+    console.error('course release code email failed:', err.message);
+    await notify(`⚠️ The release code email to invigilator ${x.inv_name} <${x.inv_email}> failed (${err.message}). ` +
+      `Student: ${student.fullName}, sitting ${sitting.sitting_date}. Reissue the code: ${BASE_URL}/instructor/finals`);
+  }
 }
 
 function validDate(ymd) {
@@ -181,9 +189,11 @@ function validDate(ymd) {
 async function bookSitting(enrollment, { invigilatorId, sittingDate } = {}, { db = pool, now = new Date() } = {}) {
   const date = clean(sittingDate);
   const today = albertaDate(now);
-  const lastDay = albertaDate(new Date(new Date(enrollment.access_expires_at).getTime() - 1000));
+  // Not the last day of access: access ends at midnight, and a 3-hour final
+  // started that evening could not be submitted.
+  const lastDay = albertaDate(new Date(new Date(enrollment.access_expires_at).getTime() - 86400e3 - 1000));
   if (!validDate(date) || date <= today || date > lastDay) {
-    throw new HttpError(400, { error: `Choose a date from tomorrow up to ${lastDay}, the last day of your access.` });
+    throw new HttpError(400, { error: `Choose a date from tomorrow up to ${lastDay}, the day before your access ends.` });
   }
   const { sitting, secrets } = await withTx(db, async client => {
     await client.query('SELECT id FROM course_enrollments WHERE id = $1 FOR UPDATE', [enrollment.id]);
@@ -292,7 +302,13 @@ async function startFinal(enrollment, { code } = {}, { db = pool, now = new Date
     const { rows: forms } = await client.query(
       `SELECT f.id FROM course_forms f
         WHERE f.course_code = $1 AND f.kind = 'final' AND f.status = 'frozen'
-          AND f.id NOT IN (SELECT form_id FROM course_attempts WHERE enrollment_id = $2 AND form_id IS NOT NULL)
+          AND f.form_label NOT IN (
+            -- Any version of a form the student has written, in this or an earlier enrollment.
+            SELECT f2.form_label FROM course_attempts a2
+              JOIN course_forms f2 ON f2.id = a2.form_id
+              JOIN course_enrollments e2 ON e2.id = a2.enrollment_id
+             WHERE a2.kind = 'final' AND e2.course_code = $1
+               AND e2.user_id = (SELECT user_id FROM course_enrollments WHERE id = $2))
         ORDER BY f.id`, [enrollment.course_code, enrollment.id]);
     if (!forms.length) {
       failure = { noForm: true };
@@ -329,15 +345,20 @@ async function startFinal(enrollment, { code } = {}, { db = pool, now = new Date
 
 // ── Invigilator attestation (public, by token) ──
 
-async function sittingByToken(db, token) {
-  const t = String(token || '');
-  if (!/^[0-9a-f]{64}$/.test(t)) throw new HttpError(404, { error: 'Not found' });
+async function sittingExam(db, where, params) {
   const { rows: [s] } = await db.query(
     `SELECT s.*, s.sitting_date::text AS sitting_date, e.course_code, e.user_id, a.submitted_at AS a_submitted_at,
             a.started_at AS a_started_at, a.item_ids AS a_item_ids, f.time_limit_minutes * 60 AS a_limit_seconds
        FROM course_final_sittings s JOIN course_enrollments e ON e.id = s.enrollment_id
        LEFT JOIN course_attempts a ON a.id = s.attempt_id LEFT JOIN course_forms f ON f.id = a.form_id
-      WHERE s.attest_token_hash = $1`, [sha256(t)]);
+      ${where}`, params);
+  return s;
+}
+
+async function sittingByToken(db, token) {
+  const t = String(token || '');
+  if (!/^[0-9a-f]{64}$/.test(t)) throw new HttpError(404, { error: 'Not found' });
+  const s = await sittingExam(db, 'WHERE s.attest_token_hash = $1', [sha256(t)]);
   if (!s) throw new HttpError(404, { error: 'Not found' });
   return s;
 }
@@ -393,16 +414,29 @@ async function attest(token, input = {}, { db = pool, now = new Date() } = {}) {
   return { status: clean_ ? 'accepted' : 'flagged' };
 }
 
-// Instructor review of a flagged (or never-attested) sitting.
-async function decideSitting(id, { accept, note, by } = {}, { db = pool } = {}) {
+// Instructor review. A flagged sitting can be accepted or voided at any time.
+// A finished sitting with no report (submitted, or in_progress past its time)
+// can be voided at once, but accepted only once the invigilator's link has
+// expired and with a note, so a score never counts ahead of the report.
+async function decideSitting(id, { accept, note, by } = {}, { db = pool, now = new Date() } = {}) {
+  const s = await sittingExam(db, 'WHERE s.id = $1', [Number(id) || 0]);
+  if (!s) throw new HttpError(404, { error: 'Not found' });
+  const why = clean(note);
+  const unreported = s.status === 'submitted' || (s.status === 'in_progress' && examFinished(s, now));
+  if (s.status !== 'flagged' && !unreported) {
+    throw new HttpError(409, { error: 'Only a finished sitting can be accepted or voided.' });
+  }
+  if (accept && unreported) {
+    if (!attestWindowOver(s, now)) {
+      throw new HttpError(409, { error: "There is no invigilator report yet. The invigilator's link stays open for 7 days after the sitting; accept after that, or void now." });
+    }
+    if (!why) throw new HttpError(400, { error: 'Say why this sitting is accepted without an invigilator report.' });
+  }
   const { rows: [r] } = await db.query(
     `UPDATE course_final_sittings SET status = $2, decided_by = $3, decided_at = now(), decision_note = $4
-      WHERE id = $1 AND status IN ('flagged','submitted') RETURNING id, status`,
-    [Number(id), accept ? 'accepted' : 'voided', by, clean(note) || null]);
-  if (!r) {
-    const { rows } = await db.query('SELECT 1 FROM course_final_sittings WHERE id = $1', [Number(id)]);
-    throw rows.length ? new HttpError(409, { error: 'Only a submitted or flagged sitting can be accepted or voided.' }) : new HttpError(404, { error: 'Not found' });
-  }
+      WHERE id = $1 AND status = $5 RETURNING id, status`,
+    [s.id, accept ? 'accepted' : 'voided', by, why || null, s.status]);
+  if (!r) throw new HttpError(409, { error: 'This sitting changed. Reload and try again.' });
   return r;
 }
 
