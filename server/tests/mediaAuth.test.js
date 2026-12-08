@@ -58,6 +58,10 @@ fs.writeFileSync(path.join(MEDIA_FIXTURE_DIR, '2A1-1-1', 'slide-004.png'), PNG_F
 const WEBP_FIXTURE_BYTES = Buffer.from('fake webp bytes for test fixture!');
 fs.writeFileSync(path.join(MEDIA_FIXTURE_DIR, '2A1-1-1', 'slide-004.webp'), WEBP_FIXTURE_BYTES);
 
+// A paper the 'second' fixture subscriber is NOT entitled to, for the path-trick tests.
+fs.mkdirSync(path.join(MEDIA_FIXTURE_DIR, '3A1-1-1'), { recursive: true });
+fs.writeFileSync(path.join(MEDIA_FIXTURE_DIR, '3A1-1-1', 'slide-000.mp3'), 'other paper');
+
 const request = require('supertest');
 const { pool } = require('./testPool');
 const app = require('../src/index');
@@ -205,3 +209,27 @@ describe('GET /api/platform/lesson-preview/:lessonCode is gone', () => {
     expect(JSON.stringify(res.body)).not.toMatch(/narration_text|key_points/);
   });
 });
+
+// The entitlement check reads the first path segment; the static handler then
+// resolves encoded '..' and empty segments by itself. Before the guard, a 2nd
+// Class subscriber reached 3rd Class media with these URLs (review 2026-12-07).
+describe('GET /media path tricks cannot reach another paper', () => {
+  it.each([
+    '/media/2A1-1-1/%2E%2E%2F3A1-1-1/slide-000.mp3',
+    '/media/2A1-1-1/..%2F3A1-1-1/slide-000.mp3',
+    '/media///3A1-1-1/slide-000.mp3',
+    '/media/2A1-1-1/../3A1-1-1/slide-000.mp3',
+    '/media/2A1-1-1/x/slide-000.mp3',
+  ])('%s is refused', async url => {
+    const { token } = await createUser({ email: OWNER, withSubscription: true });
+    const res = await request(app).get(url).set('Host', LEARN).set('Cookie', `fsa_session=${token}`);
+    expect([403, 404]).toContain(res.status);
+  });
+
+  it('the entitled file still serves', async () => {
+    const { token } = await createUser({ email: OWNER, withSubscription: true });
+    const res = await request(app).get('/media/2A1-1-1/slide-003.mp3').set('Host', LEARN).set('Cookie', `fsa_session=${token}`);
+    expect(res.status).toBe(200);
+  });
+});
+
