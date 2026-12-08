@@ -9,6 +9,7 @@ const { createEnrollment, grantAttempts } = require('../services/course/enrollme
 const { startAttempt, submitAttempt, getAttempt, HttpError } = require('../services/course/attempts');
 const forms = require('../services/course/forms');
 const finals = require('../services/course/finals');
+const rewrites = require('../services/course/rewrites');
 
 const router = express.Router();
 
@@ -104,6 +105,11 @@ router.post('/admin/sittings/:id/decision', ...adminRoute('record the decision',
   return res.json(await finals.decideSitting(req.params.id, { accept: accept === true, note, by: req.user.email }));
 }));
 
+router.post('/admin/rewrites', ...adminRoute('grant the rewrite', async (req, res) => {
+  const { enrollmentId, reason } = req.body || {};
+  return res.status(201).json(await rewrites.grantRewrite({ enrollmentId, reason, by: req.user.email }));
+}));
+
 // ── Student ──
 
 router.get('/:courseCode/progress', requireCourseEnrollment(req => req.params.courseCode, { readOnly: true }), async (req, res) => {
@@ -153,6 +159,41 @@ router.post('/:courseCode/final/sittings', ...studentRoute(requireCurrentEnrollm
 
 router.post('/:courseCode/final/sittings/:id/cancel', ...studentRoute(requireCurrentEnrollment, 'cancel the sitting', async (req, res) =>
   res.json(await finals.cancelSitting(req.courseEnrollment, req.params.id))));
+
+// A rewrite after the included final is paid through Stripe; the listener
+// forwards checkout.session.completed to /api/internal/course/final-rewrite-paid.
+router.post('/:courseCode/final/rewrite-checkout', ...studentRoute(requireCurrentEnrollment, 'start checkout', async (req, res) => {
+  const e = req.courseEnrollment;
+  const { final } = await loadProgress(e);
+  if (final.state !== 'payment_required') return res.status(409).json({ error: 'A rewrite is not needed right now.', state: final.state });
+  const priceId = process.env.STRIPE_PRICE_COURSE_FINAL_REWRITE_ID;
+  if (!priceId) {
+    console.error('rewrite checkout: STRIPE_PRICE_COURSE_FINAL_REWRITE_ID not set');
+    return res.status(500).json({ error: 'Rewrites are not available right now. Please contact support@fullsteamahead.ca.' });
+  }
+  const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+  let customerId = req.user.stripe_customer_id;
+  if (!customerId) {
+    const customer = await stripe.customers.create({
+      email: req.user.email,
+      name: `${req.user.first_name || ''} ${req.user.last_name || ''}`.trim(),
+      metadata: { userId: String(req.user.id) },
+    });
+    customerId = customer.id;
+    await pool.query('UPDATE platform_users SET stripe_customer_id = $1 WHERE id = $2 AND stripe_customer_id IS NULL',
+      [customerId, req.user.id]);
+  }
+  const base = process.env.PLATFORM_BASE_URL || 'https://learn.fullsteamahead.ca';
+  const session = await stripe.checkout.sessions.create({
+    mode: 'payment',
+    customer: customerId,
+    line_items: [{ price: priceId, quantity: 1 }],
+    metadata: { purpose: 'course_final_rewrite', userId: String(req.user.id), enrollmentId: String(e.id) },
+    success_url: `${base}/course/${e.course_code}/final?rewrite=success`,
+    cancel_url: `${base}/course/${e.course_code}/final?rewrite=cancelled`,
+  });
+  return res.status(201).json({ url: session.url });
+}));
 
 // The invigilator types the release code on the student's screen.
 router.post('/:courseCode/final/start', ...studentRoute(requireCurrentEnrollment, 'start the final exam', async (req, res) => {

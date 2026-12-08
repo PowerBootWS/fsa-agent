@@ -206,6 +206,7 @@ app.use('/api/practice-exam', practiceExamRouter);
 const { apiRouter: explainedApiRouter, mediaRouter: explainedMediaRouter } = require('./routes/explained');
 app.use('/api/explained', explainedApiRouter);
 app.use('/api/internal/mini-lessons', require('./routes/miniLessonInternal'));
+app.use('/api/internal/course', require('./routes/courseInternal'));
 
 // v2 routes
 const v2LessonRouter = require('./routes/v2/lesson');
