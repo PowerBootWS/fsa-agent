@@ -100,3 +100,46 @@ describe('042_fourth_class_course schema', () => {
     formIds.push(rows[0].id);
   });
 });
+
+describe('043_course_final_exam schema', () => {
+  let enr;
+  let inv;
+  beforeAll(async () => {
+    const { rows: [e] } = await pool.query(
+      `INSERT INTO course_enrollments (user_id, course_code, status, intake_date, access_expires_at)
+       VALUES ($1, 'C4B', 'completed', '2026-01-05', '2027-01-05T06:00:00Z') RETURNING id`, [userId]);
+    enr = e.id;
+    const { rows: [i] } = await pool.query(
+      `INSERT INTO course_invigilators (enrollment_id, name, organization, email) VALUES ($1,'I','Org','i@example.com') RETURNING id, status`, [enr]);
+    inv = i;
+  });
+
+  it('invigilators start nominated; forms default to 180 minutes', async () => {
+    expect(inv.status).toBe('nominated');
+    const { rows } = await pool.query(
+      `INSERT INTO course_forms (course_code, kind, form_label) VALUES ('C4B','final','F99') RETURNING id, time_limit_minutes`);
+    formIds.push(rows[0].id);
+    expect(rows[0].time_limit_minutes).toBe(180);
+  });
+
+  it('allows only one live sitting per enrollment', async () => {
+    let n = 0;
+    const sit = () => pool.query(
+      `INSERT INTO course_final_sittings (enrollment_id, invigilator_id, sitting_date, code_hash, attest_token_hash)
+       VALUES ($1,$2,'2027-01-01','h',$3)`, [enr, inv.id, `schema-token-${++n}`]);
+    await sit();
+    await expect(sit()).rejects.toMatchObject({ code: '23505' });
+    await pool.query(`UPDATE course_final_sittings SET status = 'accepted' WHERE enrollment_id = $1`, [enr]);
+    await expect(sit()).resolves.toBeTruthy();
+  });
+
+  it('a stripe rewrite needs its session id, an instructor one must not have one', async () => {
+    const rw = (source, sid) => pool.query(
+      `INSERT INTO course_final_rewrites (enrollment_id, source, stripe_session_id) VALUES ($1,$2,$3)`, [enr, source, sid]);
+    await expect(rw('stripe', null)).rejects.toMatchObject({ code: '23514' });
+    await expect(rw('instructor', 'cs_x')).rejects.toMatchObject({ code: '23514' });
+    await expect(rw('stripe', 'cs_test_schema_1')).resolves.toBeTruthy();
+    await expect(rw('stripe', 'cs_test_schema_1')).rejects.toMatchObject({ code: '23505' });
+  });
+});
+

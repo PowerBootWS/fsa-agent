@@ -9,7 +9,7 @@ const REPO = path.resolve(__dirname, '..', '..');
 const ROOTS = ['server/src', 'server/scripts', 'scripts', 'ai-service', 'client-v2/src'];
 const SKIP_DIRS = new Set(['node_modules', 'venv', '.venv', '__pycache__', 'build', 'dist']);
 const EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.py', '.sql', '.sh']);
-const SECURE = /\bcourse_(items|forms|form_items|attempts|attempt_answers|attempt_grants)\b/i;
+const SECURE = /\bcourse_(items|forms|form_items|attempts|attempt_answers|attempt_grants|invigilators|final_sittings|final_rewrites)\b/i;
 const ALLOWED = p => p.startsWith('server/src/services/course/') || p === 'server/src/routes/course.js';
 
 function walk(dir, out) {
@@ -27,6 +27,7 @@ describe('course isolation', () => {
   it('the matcher catches upper-case SQL and the walker covers scripts', () => {
     expect(SECURE.test('SELECT * FROM COURSE_ITEMS')).toBe(true);
     expect(SECURE.test('select * from course_attempt_grants')).toBe(true);
+    expect(SECURE.test('FROM course_final_sittings')).toBe(true);
     expect(SECURE.test('course_units course_enrollments')).toBe(false);
     expect(ROOTS).toEqual(expect.arrayContaining(['scripts', 'server/scripts']));
     for (const ext of ['.ts', '.tsx', '.mjs', '.cjs', '.sh']) expect(EXTS.has(ext)).toBe(true);

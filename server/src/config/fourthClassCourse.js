@@ -7,6 +7,9 @@ const PASS_PCT = 65;
 const ATTEMPTS_PER_ASSESSMENT = 3;
 const WEIGHTS = { chapter_quiz: 0.2, unit_test: 0.3, final: 0.5 };
 const ACCESS_MONTHS = 12;
+// Final exam (spec §5): one attempt plus paid rewrites, 21 days apart.
+const FINAL_REWRITE_WAIT_DAYS = 21;
+const FINAL_DEFAULT_MINUTES = 180;
 
 // Case-sensitive on purpose: 'c4a' is not a course.
 function isCourseCode(s) {
@@ -20,4 +23,9 @@ function courseOfCode(code) {
   return COURSE_CODES.includes(c) ? c : null;
 }
 
-module.exports = { courseOfCode, COURSE_CODES, CHAPTER_COUNT, PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, ACCESS_MONTHS, isCourseCode };
+// Calendar date in Alberta (UTC-6 all year, no DST) as YYYY-MM-DD.
+function albertaDate(now = new Date()) {
+  return new Date(new Date(now).getTime() - 6 * 3600e3).toISOString().slice(0, 10);
+}
+
+module.exports = { albertaDate, FINAL_REWRITE_WAIT_DAYS, FINAL_DEFAULT_MINUTES, courseOfCode, COURSE_CODES, CHAPTER_COUNT, PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, ACCESS_MONTHS, isCourseCode };

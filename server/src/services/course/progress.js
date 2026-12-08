@@ -1,7 +1,7 @@
 // Fourth Class course progress and gating. computeProgress is pure; the rules
 // are the spec's (§3 gating, §5 assessments). A started attempt counts as used
 // even if never submitted; only submitted scores count toward a best.
-const { PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, CHAPTER_COUNT } = require('../../config/fourthClassCourse');
+const { PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, CHAPTER_COUNT, FINAL_REWRITE_WAIT_DAYS, albertaDate } = require('../../config/fourthClassCourse');
 
 // Key on the one column each kind targets, so a row carrying an irrelevant
 // column (e.g. unit_num on a chapter quiz) still counts for its target.
@@ -11,7 +11,7 @@ function key(kind, chapterNum, unitNum) {
   return kind;
 }
 
-function computeProgress({ units, chapterCount, attempts = [], grants = [], enrollment, now = new Date() }) {
+function computeProgress({ units, chapterCount, attempts = [], grants = [], enrollment, now = new Date(), finalRewrites = 0, finalPending = false }) {
   const active = enrollment.status === 'active' && now < new Date(enrollment.accessExpiresAt);
 
   const tally = new Map(); // key -> { used, best }
@@ -65,11 +65,8 @@ function computeProgress({ units, chapterCount, attempts = [], grants = [], enro
   }
 
   const allUnitsPassed = unitOut.length > 0 && unitOut.every(u => u.test.state === 'passed');
-  const finalBest = (tally.get(key('final', null, null)) || { best: null }).best;
-  let finalState;
-  if (finalBest !== null && finalBest >= PASS_PCT) finalState = 'passed';
-  else if (active && allUnitsPassed) finalState = 'open';
-  else finalState = 'locked';
+  const finalTally = tally.get(key('final', null, null)) || { used: 0, best: null };
+  const finalBest = finalTally.best;
 
   const mean = xs => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
   const chapterQuizPct = mean(chapters.map(c => c.bestPct ?? 0));
@@ -80,39 +77,78 @@ function computeProgress({ units, chapterCount, attempts = [], grants = [], enro
   const complete = chapters.every(c => c.state === 'passed') && allUnitsPassed
     && finalPct >= PASS_PCT && overallPct >= PASS_PCT;
 
+  // Final (spec §5): one attempt plus rewrites, each rewrite at least 21 days
+  // after the previous final. A started final counts as used.
+  const finalUsed = finalTally.used;
+  const finalLeft = Math.max(0, 1 + finalRewrites - finalUsed);
+  const lastFinal = attempts
+    .filter(a => a.kind === 'final')
+    .map(a => new Date(a.submittedAt || a.startedAt || 0).getTime())
+    .reduce((m, t) => Math.max(m, t), 0);
+  const eligibleAt = lastFinal ? lastFinal + FINAL_REWRITE_WAIT_DAYS * 86400e3 : 0;
+  let finalState;
+  let eligibleFrom = null;
+  if (complete) finalState = 'passed';
+  else if (!active || !allUnitsPassed) finalState = 'locked';
+  else if (finalPending) finalState = 'pending';
+  else if (finalUsed === 0) finalState = 'open';
+  else if (finalLeft === 0) finalState = 'payment_required';
+  else if (now.getTime() < eligibleAt) { finalState = 'waiting'; eligibleFrom = new Date(eligibleAt).toISOString(); }
+  else finalState = 'open';
+
   return {
     active,
     chapters,
     units: unitOut,
-    final: { state: finalState, bestPct: finalBest },
+    final: { state: finalState, bestPct: finalBest, used: finalUsed, left: finalLeft, eligibleFrom },
     grade: { chapterQuizPct, unitTestPct, finalPct, overallPct, complete },
   };
 }
 
-// Reads one enrollment's units, attempts and grants and applies computeProgress.
+// Sitting statuses that mean a final is booked, under way or awaiting a decision.
+const PENDING_SITTING = ['in_progress', 'submitted', 'locked', 'flagged'];
+
+// Reads one enrollment's units, attempts, grants, rewrites and final sittings and
+// applies computeProgress. A final score counts only once its sitting is accepted.
+// Queries run one after another: db may be a single transaction client.
 async function loadProgress(enrollment, db, now = new Date()) {
   const database = db || require('../database').pool;
-  const [units, attempts, grants] = await Promise.all([
-    database.query(
-      `SELECT unit_num, first_chapter, last_chapter FROM course_units WHERE course_code = $1`,
-      [enrollment.course_code]),
-    database.query(
-      `SELECT kind, chapter_num, unit_num, score_pct, submitted_at FROM course_attempts WHERE enrollment_id = $1`,
-      [enrollment.id]),
-    database.query(
-      `SELECT kind, chapter_num, unit_num, extra FROM course_attempt_grants WHERE enrollment_id = $1`,
-      [enrollment.id]),
-  ]);
+  const units = await database.query(
+    `SELECT unit_num, first_chapter, last_chapter FROM course_units WHERE course_code = $1`,
+    [enrollment.course_code]);
+  const attempts = await database.query(
+    `SELECT a.kind, a.chapter_num, a.unit_num, a.score_pct, a.started_at, a.submitted_at, s.status AS sitting_status
+       FROM course_attempts a
+       LEFT JOIN course_final_sittings s ON s.attempt_id = a.id
+      WHERE a.enrollment_id = $1`,
+    [enrollment.id]);
+  const grants = await database.query(
+    `SELECT kind, chapter_num, unit_num, extra FROM course_attempt_grants WHERE enrollment_id = $1`,
+    [enrollment.id]);
+  const rewrites = await database.query(
+    `SELECT count(*)::int AS n FROM course_final_rewrites WHERE enrollment_id = $1`, [enrollment.id]);
+  const sittings = await database.query(
+    `SELECT status, sitting_date::text AS sitting_date FROM course_final_sittings WHERE enrollment_id = $1`,
+    [enrollment.id]);
+  const today = albertaDate(now);
+  const finalPending = sittings.rows.some(r =>
+    PENDING_SITTING.includes(r.status) || (r.status === 'booked' && r.sitting_date >= today));
   return computeProgress({
     units: units.rows.map(r => ({ unitNum: r.unit_num, firstChapter: r.first_chapter, lastChapter: r.last_chapter })),
     chapterCount: CHAPTER_COUNT[enrollment.course_code],
-    attempts: attempts.rows.map(r => ({
-      kind: r.kind, chapterNum: r.chapter_num, unitNum: r.unit_num,
-      scorePct: r.submitted_at && r.score_pct !== null ? Number(r.score_pct) : null,
-    })),
+    attempts: attempts.rows.map(r => {
+      const scored = r.submitted_at && r.score_pct !== null && (r.kind !== 'final' || r.sitting_status === 'accepted');
+      return {
+        kind: r.kind, chapterNum: r.chapter_num, unitNum: r.unit_num,
+        scorePct: scored ? Number(r.score_pct) : null,
+        startedAt: r.started_at, submittedAt: r.submitted_at,
+      };
+    }),
     grants: grants.rows.map(r => ({ kind: r.kind, chapterNum: r.chapter_num, unitNum: r.unit_num, extra: r.extra })),
     enrollment: { status: enrollment.status, accessExpiresAt: enrollment.access_expires_at },
     now,
+    finalRewrites: rewrites.rows[0].n,
+    finalPending,
   });
 }
 

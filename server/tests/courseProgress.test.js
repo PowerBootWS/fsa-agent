@@ -12,8 +12,8 @@ const ut = (unitNum, scorePct) => ({ kind: 'unit_test', chapterNum: null, unitNu
 const fin = scorePct => ({ kind: 'final', chapterNum: null, unitNum: null, scorePct });
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
-function run(attempts = [], { grants = [], enrollment = LIVE, now = NOW } = {}) {
-  return computeProgress({ units, chapterCount: 56, attempts, grants, enrollment, now });
+function run(attempts = [], { grants = [], enrollment = LIVE, now = NOW, finalRewrites = 0, finalPending = false } = {}) {
+  return computeProgress({ units, chapterCount: 56, attempts, grants, enrollment, now, finalRewrites, finalPending });
 }
 const ch = (p, n) => p.chapters.find(c => c.num === n);
 const un = (p, n) => p.units.find(u => u.num === n);
@@ -113,10 +113,39 @@ describe('computeProgress', () => {
       expect(run(short).final.state).toBe('locked');
     });
 
-    it('final below 65 is not complete', () => {
+    // Plan 3: one final attempt plus paid rewrites (spec §5), so a failed final
+    // with no rewrite is payment_required, no longer open.
+    it('final below 65 is not complete; failed final with no rewrite -> payment_required', () => {
       const p = run([...allAt(70, 70), fin(64)]);
-      expect(p.final.state).toBe('open');
+      expect(p.final).toMatchObject({ state: 'payment_required', used: 1, left: 0, bestPct: 64 });
       expect(p.grade.complete).toBe(false);
+    });
+
+    const failedAt = when => ({ ...fin(50), startedAt: new Date(when.getTime() - 3 * 3600e3), submittedAt: when });
+
+    it('paid rewrite within 21 days -> waiting with eligibleFrom', () => {
+      const sub = new Date('2027-05-20T18:00:00Z');
+      const p = run([...allAt(70, 70), failedAt(sub)], { finalRewrites: 1 });
+      expect(p.final.state).toBe('waiting');
+      expect(p.final.eligibleFrom).toBe(new Date(sub.getTime() + 21 * 86400e3).toISOString());
+      expect(p.final.left).toBe(1);
+    });
+
+    it('paid rewrite after 21 days -> open', () => {
+      const p = run([...allAt(70, 70), failedAt(new Date('2027-05-01T18:00:00Z'))], { finalRewrites: 1 });
+      expect(p.final).toMatchObject({ state: 'open', left: 1, used: 1 });
+    });
+
+    it('an unsubmitted (closed) final waits from its start', () => {
+      const started = new Date('2027-05-25T18:00:00Z');
+      const p = run([...allAt(70, 70), { ...fin(null), startedAt: started, submittedAt: null }], { finalRewrites: 1 });
+      expect(p.final.state).toBe('waiting');
+      expect(p.final.eligibleFrom).toBe(new Date(started.getTime() + 21 * 86400e3).toISOString());
+    });
+
+    it('pending sitting -> pending', () => {
+      expect(run(allAt(70, 70), { finalPending: true }).final.state).toBe('pending');
+      expect(run(allAt(70, 70)).final).toMatchObject({ state: 'open', used: 0, left: 1, eligibleFrom: null });
     });
 
     it('final 65 with 70s completes at 67.5', () => {
