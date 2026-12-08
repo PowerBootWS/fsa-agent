@@ -3,6 +3,7 @@
 // Separate product from the $99 4th Class exam prep (fourth_a / fourth_b, papers 4A / 4B).
 const COURSE_CODES = ['C4A', 'C4B'];
 const CHAPTER_COUNT = { C4A: 56, C4B: 55 };
+const COURSE_NAMES = { C4A: 'Fourth Class Part A', C4B: 'Fourth Class Part B' };
 const PASS_PCT = 65;
 const ATTEMPTS_PER_ASSESSMENT = 3;
 const WEIGHTS = { chapter_quiz: 0.2, unit_test: 0.3, final: 0.5 };
@@ -28,4 +29,4 @@ function albertaDate(now = new Date()) {
   return new Date(new Date(now).getTime() - 6 * 3600e3).toISOString().slice(0, 10);
 }
 
-module.exports = { albertaDate, FINAL_REWRITE_WAIT_DAYS, FINAL_DEFAULT_MINUTES, courseOfCode, COURSE_CODES, CHAPTER_COUNT, PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, ACCESS_MONTHS, isCourseCode };
+module.exports = { COURSE_NAMES, albertaDate, FINAL_REWRITE_WAIT_DAYS, FINAL_DEFAULT_MINUTES, courseOfCode, COURSE_CODES, CHAPTER_COUNT, PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, ACCESS_MONTHS, isCourseCode };

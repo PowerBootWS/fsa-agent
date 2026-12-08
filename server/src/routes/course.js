@@ -8,6 +8,7 @@ const { loadProgress } = require('../services/course/progress');
 const { createEnrollment, grantAttempts } = require('../services/course/enrollments');
 const { startAttempt, submitAttempt, getAttempt, HttpError } = require('../services/course/attempts');
 const forms = require('../services/course/forms');
+const finals = require('../services/course/finals');
 
 const router = express.Router();
 
@@ -86,6 +87,18 @@ router.post('/admin/forms/:id/retire', ...adminRoute('retire the form', async (r
 router.post('/admin/forms/:id/versions', ...adminRoute('make a new version', async (req, res) =>
   res.status(201).json(await forms.newVersion(req.params.id, req.user.email, (req.body || {}).changeNote))));
 
+// Final exam: invigilator decisions, sittings, codes.
+router.get('/admin/finals', ...adminRoute('load finals', async (req, res) =>
+  res.json({ nominations: await finals.listNominations(), sittings: await finals.listSittings({ all: true }) })));
+
+router.post('/admin/invigilators/:id/decision', ...adminRoute('record the decision', async (req, res) => {
+  const { approve, note } = req.body || {};
+  return res.json(await finals.decideInvigilator(req.params.id, { approve: approve === true, note, by: req.user.email }));
+}));
+
+router.post('/admin/sittings/:id/reissue', ...adminRoute('reissue the code', async (req, res) =>
+  res.json(await finals.reissueCode(req.params.id, req.user.email))));
+
 // ── Student ──
 
 router.get('/:courseCode/progress', requireCourseEnrollment(req => req.params.courseCode, { readOnly: true }), async (req, res) => {
@@ -106,6 +119,35 @@ const requireCurrentEnrollment = [
     ? next()
     : res.status(403).json({ error: 'You are not enrolled in this course.' })),
 ];
+
+// ── Final exam (student) ──
+
+const studentRoute = (gate, what, fn) => [...[].concat(gate), async (req, res) => {
+  try {
+    return await fn(req, res);
+  } catch (err) {
+    return sendError(res, err, what);
+  }
+}];
+const readEnrollment = requireCourseEnrollment(req => req.params.courseCode, { readOnly: true });
+
+router.get('/:courseCode/final', ...studentRoute(readEnrollment, 'load the final exam', async (req, res) => {
+  const e = req.courseEnrollment;
+  const progress = await loadProgress(e);
+  return res.json({
+    courseCode: e.course_code, final: progress.final, grade: progress.grade, active: progress.active,
+    invigilators: await finals.listInvigilators(e), sittings: await finals.listSittings({ enrollment: e }),
+  });
+}));
+
+router.post('/:courseCode/final/invigilators', ...studentRoute(requireCurrentEnrollment, 'nominate the invigilator', async (req, res) =>
+  res.status(201).json(await finals.nominateInvigilator(req.courseEnrollment, req.body || {}))));
+
+router.post('/:courseCode/final/sittings', ...studentRoute(requireCurrentEnrollment, 'book the sitting', async (req, res) =>
+  res.status(201).json(await finals.bookSitting(req.courseEnrollment, req.body || {}))));
+
+router.post('/:courseCode/final/sittings/:id/cancel', ...studentRoute(requireCurrentEnrollment, 'cancel the sitting', async (req, res) =>
+  res.json(await finals.cancelSitting(req.courseEnrollment, req.params.id))));
 
 router.post('/:courseCode/attempts', requireCurrentEnrollment, async (req, res) => {
   try {

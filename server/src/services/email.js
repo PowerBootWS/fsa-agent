@@ -201,4 +201,53 @@ async function sendFreeMonthOn(user, paper, periodStart, periodEnd, method = nul
   await sendToCustomer(freeMonthOnMessage(user, paper, periodStart, periodEnd, method));
 }
 
-module.exports = { sendMagicLink, sendPasswordReset, sendPracticeExamCode, sendDeactivationReview, sendOpsEmail, sendAffiliateWelcome, sendAffiliateAccountSetup, affiliateAccountSetupMessage, escapeHtml, sendFreeMonthBanked, sendFreeMonthOn, freeMonthBankedMessage, freeMonthOnMessage };
+// ── Fourth Class course final exam (Plan 3). Plain sentences, no em dashes. ──
+
+function sittingDay(ymd) {
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+    .format(new Date(`${ymd}T12:00:00Z`));
+}
+
+// To the invigilator only: the student never sees the release code.
+function courseInvigilatorReleaseMessage({ to, invigilatorName, studentName, courseName, sittingDate, code, link }) {
+  return plainMessage(to, `Final exam invigilation: ${studentName}, ${sittingDay(sittingDate)}`, [
+    `Hello ${invigilatorName},`,
+    `Thank you for invigilating the ${courseName} final examination for ${studentName} on ${sittingDay(sittingDate)}.`,
+    `Your one-time release code: ${code}`,
+    'On the day:\n' + [
+      '1. Check the candidate\'s government photo ID before the exam starts.',
+      '2. The candidate writes the exam on the Full Steam Ahead website on a computer in your room, signed in to their own account.',
+      '3. When they reach the start screen, you type the release code above. Please do not share it with the candidate. It works only on the booked date.',
+      '4. No materials are allowed except a non-programmable calculator. The time limit shows on screen.',
+      '5. Stay with the candidate until they submit.',
+    ].join('\n'),
+    `After the exam, please complete the short attestation here within 7 days: ${link}`,
+    'If anything goes wrong on the day, reply to this email and we will help.',
+  ]);
+}
+
+function courseSittingBookedMessage({ to, firstName, courseName, courseCode, sittingDate, organization }) {
+  return plainMessage(to, `Your ${courseName} final exam is booked`, [
+    `Hi ${firstName},`,
+    `Your ${courseName} final exam is booked for ${sittingDay(sittingDate)} with ${organization}.`,
+    'Bring your government photo ID. On the day, sign in to Full Steam Ahead on the exam computer, open your course, and go to the final exam page. Your invigilator will enter the release code to start the exam.',
+    `You can review or cancel the booking before that day: ${BASE_URL}/course/${courseCode}/final`,
+  ]);
+}
+
+function courseInvigilatorDecisionMessage({ to, firstName, courseName, courseCode, approved, organization, note }) {
+  const body = approved
+    ? [`Good news: ${organization} is approved as your invigilator for the ${courseName} final exam.`,
+      `You can now book your exam date: ${BASE_URL}/course/${courseCode}/final`]
+    : [`We could not approve ${organization} as your invigilator for the ${courseName} final exam.`,
+      ...(note ? [`Reason: ${note}`] : []),
+      `Please nominate another invigilator: ${BASE_URL}/course/${courseCode}/final`];
+  return plainMessage(to, approved ? 'Your invigilator is approved' : 'Your invigilator nomination', [`Hi ${firstName},`, ...body]);
+}
+
+function sendCourseInvigilatorRelease(args) { return sendToCustomer(courseInvigilatorReleaseMessage(args)); }
+function sendCourseSittingBooked(args) { return sendToCustomer(courseSittingBookedMessage(args)); }
+function sendCourseInvigilatorDecision(args) { return sendToCustomer(courseInvigilatorDecisionMessage(args)); }
+
+module.exports = { sendMagicLink, sendPasswordReset, sendPracticeExamCode, sendDeactivationReview, sendOpsEmail, sendAffiliateWelcome, sendAffiliateAccountSetup, affiliateAccountSetupMessage, escapeHtml, sendFreeMonthBanked, sendFreeMonthOn, freeMonthBankedMessage, freeMonthOnMessage,
+  sendCourseInvigilatorRelease, sendCourseSittingBooked, sendCourseInvigilatorDecision };
