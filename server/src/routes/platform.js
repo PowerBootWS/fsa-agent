@@ -1,5 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
+const { listEnrollments } = require('../services/course/enrollments');
 const { pool, getCourseOutline } = require('../services/database');
 const { sendMagicLink, sendDeactivationReview } = require('../services/email');
 const { CREDIT_PACKS, PACK_ORDER } = require('../config/creditPacks');
@@ -919,6 +920,7 @@ router.get('/me', requireAuth, async (req, res) => {
       exam_engine: u.exam_engine || null,
       exam_engine_effective: effectiveExamEngine(u.active_paper, u.exam_engine),
       leveled_available: leveledPapers().has(u.active_paper),
+      courses: await listEnrollments(u.id),
     });
   } catch (err) {
     console.error('GET /api/platform/me error:', err);

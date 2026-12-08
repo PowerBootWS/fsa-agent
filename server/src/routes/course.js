@@ -2,9 +2,57 @@
 // (not requireActiveSubscription): enrollment is checked per course code.
 const express = require('express');
 const { requireCourseEnrollment } = require('../middleware/requireCourseEnrollment');
+const requireAdminUser = require('../middleware/requireAdminUser');
+const { pool } = require('../services/database');
 const { loadProgress } = require('../services/course/progress');
+const { createEnrollment, grantAttempts } = require('../services/course/enrollments');
+const { startAttempt, submitAttempt, getAttempt, HttpError } = require('../services/course/attempts');
 
 const router = express.Router();
+
+function sendError(res, err, what) {
+  if (err instanceof HttpError) return res.status(err.status).json(err.body);
+  console.error(`course ${what} failed:`, err.message);
+  return res.status(500).json({ error: `Could not ${what}` });
+}
+
+// ── Instructor (ADMIN_EMAILS). Registered before the /:courseCode routes. ──
+
+router.post('/admin/enrollments', requireAdminUser, async (req, res) => {
+  const { email, courseCode, intakeDate } = req.body || {};
+  try {
+    const { rows: [u] } = await pool.query(
+      'SELECT id FROM platform_users WHERE lower(email) = lower($1)', [String(email || '').trim()]);
+    if (!u) return res.status(404).json({ error: 'No account with that email.' });
+    const enrollment = await createEnrollment({ userId: u.id, courseCode, intakeDate, createdBy: req.user.email });
+    return res.status(201).json(enrollment);
+  } catch (err) {
+    if (err.message === 'already enrolled') return res.status(409).json({ error: 'Already enrolled in this course.' });
+    if (err.message === 'unknown course' || err.message === 'intakeDate must be YYYY-MM-DD') {
+      return res.status(400).json({ error: err.message });
+    }
+    return sendError(res, err, 'enrol');
+  }
+});
+
+router.post('/admin/grants', requireAdminUser, async (req, res) => {
+  const { enrollmentId, kind, chapterNum, unitNum, extra, reason } = req.body || {};
+  if (!String(reason || '').trim()) return res.status(400).json({ error: 'A reason is required.' });
+  try {
+    const grant = await grantAttempts({
+      enrollmentId, kind, chapterNum: chapterNum ?? null, unitNum: unitNum ?? null,
+      extra, reason: String(reason).trim(), grantedBy: req.user.email,
+    });
+    return res.status(201).json(grant);
+  } catch (err) {
+    // 23514 check / 23502 not-null / 22P02 bad number: a malformed grant.
+    if (['23514', '23502', '22P02'].includes(err.code)) return res.status(400).json({ error: 'Invalid grant.' });
+    if (err.code === '23503') return res.status(404).json({ error: 'No such enrollment.' });
+    return sendError(res, err, 'grant');
+  }
+});
+
+// ── Student ──
 
 router.get('/:courseCode/progress', requireCourseEnrollment(req => req.params.courseCode, { readOnly: true }), async (req, res) => {
   try {
@@ -14,6 +62,39 @@ router.get('/:courseCode/progress', requireCourseEnrollment(req => req.params.co
   } catch (err) {
     console.error('course progress failed:', err.message);
     res.status(500).json({ error: 'Could not load progress' });
+  }
+});
+
+// Work routes: the enrollment must be active and inside its access period.
+const requireCurrentEnrollment = [
+  requireCourseEnrollment(req => req.params.courseCode),
+  (req, res, next) => (new Date() < new Date(req.courseEnrollment.access_expires_at)
+    ? next()
+    : res.status(403).json({ error: 'You are not enrolled in this course.' })),
+];
+
+router.post('/:courseCode/attempts', requireCurrentEnrollment, async (req, res) => {
+  try {
+    const out = await startAttempt(req.courseEnrollment, req.body || {});
+    return res.status(out.resumed ? 200 : 201).json(out);
+  } catch (err) {
+    return sendError(res, err, 'start the attempt');
+  }
+});
+
+router.get('/:courseCode/attempts/:id', requireCurrentEnrollment, async (req, res) => {
+  try {
+    return res.json(await getAttempt(req.courseEnrollment, req.params.id));
+  } catch (err) {
+    return sendError(res, err, 'load the attempt');
+  }
+});
+
+router.post('/:courseCode/attempts/:id/submit', requireCurrentEnrollment, async (req, res) => {
+  try {
+    return res.json(await submitAttempt(req.courseEnrollment, req.params.id, (req.body || {}).answers));
+  } catch (err) {
+    return sendError(res, err, 'submit the attempt');
   }
 });
 

@@ -54,6 +54,25 @@ async function hasActiveEnrollment(userId, db = pool) {
   return rows.length > 0;
 }
 
+// Every enrollment a student can see (not withdrawn or merely applied), for /me.
+async function listEnrollments(userId, db = pool) {
+  if (!userId) return [];
+  const { rows } = await db.query(
+    `SELECT course_code, status, access_expires_at FROM course_enrollments
+      WHERE user_id = $1 AND status IN ('active','expired','completed')
+      ORDER BY course_code, created_at DESC`, [userId]);
+  return rows.map(r => ({ courseCode: r.course_code, status: r.status, accessExpiresAt: r.access_expires_at }));
+}
+
+// Instructor grant of extra attempts on one chapter quiz or unit test (spec §5).
+async function grantAttempts({ enrollmentId, kind, chapterNum = null, unitNum = null, extra, reason, grantedBy }, db = pool) {
+  const { rows } = await db.query(
+    `INSERT INTO course_attempt_grants (enrollment_id, kind, chapter_num, unit_num, extra, granted_by, reason)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [enrollmentId, kind, chapterNum, unitNum, extra, grantedBy, reason]);
+  return rows[0];
+}
+
 async function expireDueEnrollments(now = new Date(), db = pool) {
   const { rowCount } = await db.query(
     `UPDATE course_enrollments SET status = 'expired', updated_at = now()
@@ -61,4 +80,4 @@ async function expireDueEnrollments(now = new Date(), db = pool) {
   return rowCount;
 }
 
-module.exports = { hasActiveEnrollment, createEnrollment, getLiveEnrollment, getLatestEnrollment, expireDueEnrollments, accessExpiry };
+module.exports = { listEnrollments, grantAttempts, hasActiveEnrollment, createEnrollment, getLiveEnrollment, getLatestEnrollment, expireDueEnrollments, accessExpiry };
