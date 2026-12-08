@@ -61,7 +61,8 @@ function cleanExercise(ex) {
 }
 
 // Send message to Tutor Agent
-router.post('/', requirePaperEntitlement(req => req.body && req.body.lessonId), async (req, res) => {
+// forTutor: a course student's tutor is off while a quiz or test is open (423).
+router.post('/', requirePaperEntitlement(req => req.body && req.body.lessonId, { forTutor: true }), async (req, res) => {
   try {
     const { lessonId, message, examConfig, slideNumber, screenQuestion, exercise, elapsedSeconds } = req.body;
     // The session owner, never the body: the tutor now reads saved transcripts

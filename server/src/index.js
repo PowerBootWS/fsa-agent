@@ -104,6 +104,7 @@ app.get('/health', (req, res) => {
 // Auth middleware
 const requireAuth = require('./middleware/requireAuth');
 const requireActiveSubscription = require('./middleware/requireActiveSubscription');
+const requireSubscriptionOrCourse = require('./middleware/requireSubscriptionOrCourse');
 const { requirePaperEntitlement } = require('./middleware/requirePaperEntitlement');
 
 // platformAuth used to call requireAuth only when the Host header contained
@@ -133,7 +134,7 @@ const requireLearnHost = require('./middleware/requireLearnHost');
 app.use('/api', requireLearnHost);
 app.use('/api/validate', validateRouter);
 app.use('/api/lesson', requireAuth, requireActiveSubscription, lessonRouter);
-app.use('/api/chat', requireAuth, requireActiveSubscription, chatRouter);
+app.use('/api/chat', requireAuth, requireSubscriptionOrCourse, chatRouter);
 // requireAuth unconditionally: this route was reachable with no credentials on
 // BOTH learn.* and fsachat.*, and platformAuth (now removed) passed through on
 // the legacy host, so it would have left the hole open there. Nothing in
@@ -195,19 +196,19 @@ app.use('/api/internal/mini-lessons', require('./routes/miniLessonInternal'));
 // v2 routes
 const v2LessonRouter = require('./routes/v2/lesson');
 const { gateLessonAccess } = require('./middleware/platformGate');
-app.use('/api/v2/lesson', requireAuth, requireActiveSubscription, gateLessonAccess, v2LessonRouter);
+app.use('/api/v2/lesson', requireAuth, requireSubscriptionOrCourse, gateLessonAccess, v2LessonRouter);
 
 const v2SessionRouter = require('./routes/v2/session');
-app.use('/api/v2/session', requireAuth, requireActiveSubscription, v2SessionRouter);
+app.use('/api/v2/session', requireAuth, requireSubscriptionOrCourse, v2SessionRouter);
 
 const v2CheckpointRouter = require('./routes/v2/checkpoint');
-app.use('/api/v2/checkpoint', requireAuth, requireActiveSubscription, v2CheckpointRouter);
+app.use('/api/v2/checkpoint', requireAuth, requireSubscriptionOrCourse, v2CheckpointRouter);
 
 const v2CourseRouter = require('./routes/v2/course');
-app.use('/api/v2/course', requireAuth, requireActiveSubscription, v2CourseRouter);
+app.use('/api/v2/course', requireAuth, requireSubscriptionOrCourse, v2CourseRouter);
 
 const v2ProgressRouter = require('./routes/v2/progress');
-app.use('/api/v2/progress', requireAuth, requireActiveSubscription, v2ProgressRouter);
+app.use('/api/v2/progress', requireAuth, requireSubscriptionOrCourse, v2ProgressRouter);
 
 // Reporting a bad question is not a subscription-gated feature: anyone who can
 // reach a question must be able to say it is wrong.
@@ -287,7 +288,8 @@ const MEDIA_DIR = process.env.MEDIA_DIR || '/srv/fsa-media';
 app.use(
   '/media',
   requireAuth,
-  requireActiveSubscription,
+  // Subscribers, or Fourth Class course students (their own course only, below).
+  requireSubscriptionOrCourse,
   // Media folders are named by lesson code ('2A1-3-2/...'): a student only gets
   // the media of papers their class includes. Audit 2026-10-21.
   requirePaperEntitlement(req => req.path.split('/')[1]),

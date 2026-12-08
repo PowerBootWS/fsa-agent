@@ -44,6 +44,16 @@ async function getLatestEnrollment(userId, courseCode, db = pool) {
   return rows[0] || null;
 }
 
+// Any course enrollment that currently grants access. Only the status and the
+// date matter here; per-code access is checked by services/course/access.js.
+async function hasActiveEnrollment(userId, db = pool) {
+  if (!userId) return false;
+  const { rows } = await db.query(
+    `SELECT 1 FROM course_enrollments
+      WHERE user_id = $1 AND status = 'active' AND access_expires_at > now() LIMIT 1`, [userId]);
+  return rows.length > 0;
+}
+
 async function expireDueEnrollments(now = new Date(), db = pool) {
   const { rowCount } = await db.query(
     `UPDATE course_enrollments SET status = 'expired', updated_at = now()
@@ -51,4 +61,4 @@ async function expireDueEnrollments(now = new Date(), db = pool) {
   return rowCount;
 }
 
-module.exports = { createEnrollment, getLiveEnrollment, getLatestEnrollment, expireDueEnrollments, accessExpiry };
+module.exports = { hasActiveEnrollment, createEnrollment, getLiveEnrollment, getLatestEnrollment, expireDueEnrollments, accessExpiry };
