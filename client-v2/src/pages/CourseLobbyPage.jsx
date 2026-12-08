@@ -108,9 +108,15 @@ export default function CourseLobbyPage() {
         <h2 className="cl-unit-title">Final exam</h2>
         <p className="cl-muted">
           {progress.final.state === 'passed' && `Passed (${progress.final.bestPct}%).`}
-          {progress.final.state === 'open' && 'Ready to book: booking opens soon.'}
+          {progress.final.state === 'open' && 'Ready: nominate your invigilator and book your sitting.'}
+          {progress.final.state === 'pending' && 'Booked or waiting for your invigilator\'s report.'}
+          {progress.final.state === 'waiting' && 'Rewrite available after the waiting period.'}
+          {progress.final.state === 'payment_required' && 'A rewrite needs to be paid for.'}
           {progress.final.state === 'locked' && 'Pass every unit test to unlock the invigilated final exam.'}
         </p>
+        {progress.final.state !== 'locked' && (
+          <Link className="cl-btn" to={`/course/${courseCode}/final`}>Final exam</Link>
+        )}
       </section>
     </div>
   );

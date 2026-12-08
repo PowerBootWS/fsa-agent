@@ -30,6 +30,9 @@ import AttemptsPage from './pages/AttemptsPage';
 import AttemptDetailPage from './pages/AttemptDetailPage';
 import CourseLobbyPage from './pages/CourseLobbyPage';
 import CourseTestPage from './pages/CourseTestPage';
+import CourseFinalPage from './pages/CourseFinalPage';
+import CourseFinalExamPage from './pages/CourseFinalExamPage';
+import InvigilatePage from './pages/InvigilatePage';
 import ExplainedPage from './pages/ExplainedPage';
 import { LessonPlayer } from './LessonPlayer';
 import { ExamRouter } from './ExamRouter';
@@ -196,6 +199,27 @@ export default function App() {
           </ProtectedRoute>
         }
       />
+      <Route
+        path="/course/:courseCode/final"
+        element={
+          <ProtectedRoute requirePaper={false}>
+            <AppShell>
+              <CourseFinalPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      {/* Exam mode: no AppShell, no nav, no links out until submitted. */}
+      <Route
+        path="/course/:courseCode/final/exam"
+        element={
+          <ProtectedRoute requirePaper={false}>
+            <CourseFinalExamPage />
+          </ProtectedRoute>
+        }
+      />
+      {/* Invigilator attestation: public, the emailed token is the credential. */}
+      <Route path="/invigilate/:token" element={<InvigilatePage />} />
       <Route
         path="/course/:courseCode/test/:kind/:num"
         element={

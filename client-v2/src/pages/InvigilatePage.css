@@ -1,0 +1,18 @@
+/* Invigilator attestation page. Prefix iv-. Public page, no app shell. */
+.iv-page { max-width: 640px; margin: 0 auto; padding: 32px 16px 48px; color: #F4F5F7; font-family: 'Barlow', -apple-system, sans-serif; }
+.iv-title { margin: 0 0 16px; font-family: 'Barlow Condensed', sans-serif; font-size: 26px; color: #E8720C; text-transform: uppercase; letter-spacing: 0.03em; border-bottom: 2px solid #E8720C; padding-bottom: 10px; }
+.iv-meta { background: #1C2333; border-radius: 10px; padding: 12px 16px; line-height: 1.6; }
+.iv-form { display: flex; flex-direction: column; gap: 14px; }
+.iv-check { display: flex; gap: 10px; align-items: flex-start; font-size: 16px; }
+.iv-check input { width: 20px; height: 20px; margin-top: 2px; }
+.iv-field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.iv-field input, .iv-field textarea { background: #0D1117; color: #F4F5F7; border: 1px solid #2A3245; border-radius: 6px; padding: 8px; font-size: 15px; font-family: inherit; }
+.iv-btn { align-self: flex-start; background: #E8720C; color: #0D1117; font-weight: 600; padding: 10px 18px; border: none; border-radius: 6px; cursor: pointer; font-size: 15px; }
+.iv-btn:disabled { opacity: 0.6; }
+.iv-thanks { color: #8CE99A; font-weight: 600; }
+.iv-error { color: #FFA8A8; }
+.iv-muted { color: #8B93A1; font-size: 13px; margin-top: 24px; }
+@media (max-width: 768px) {
+  .iv-page { padding: 20px 10px 40px; }
+  .iv-btn { align-self: stretch; }
+}
