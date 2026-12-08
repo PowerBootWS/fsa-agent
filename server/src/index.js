@@ -148,6 +148,11 @@ app.use('/api/attempts', requireAuth, requireActiveSubscription, attemptsRouter)
 // worth being able to see (backlog #113).
 const eventsRouter = require('./routes/events');
 app.use('/api/events', requireAuth, eventsRouter);
+// ABSA-accepted Fourth Class course (C4A/C4B). Behind requireAuth but NOT
+// requireActiveSubscription: course students may hold no subscription; the
+// router checks the course enrollment per code (requireCourseEnrollment).
+const courseRouter = require('./routes/course');
+app.use('/api/course', requireAuth, courseRouter);
 // /api/chat-history (server/src/routes/chat-history.js) and /api/responses
 // (server/src/routes/responses.js, both POST / and GET
 // /chapter-weights/:user/:courseId) were deleted outright (backlog #88,
