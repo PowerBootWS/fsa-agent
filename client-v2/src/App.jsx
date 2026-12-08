@@ -28,6 +28,8 @@ import HomePage from './pages/HomePage';
 import AffiliatePage from './pages/AffiliatePage';
 import AttemptsPage from './pages/AttemptsPage';
 import AttemptDetailPage from './pages/AttemptDetailPage';
+import CourseLobbyPage from './pages/CourseLobbyPage';
+import CourseTestPage from './pages/CourseTestPage';
 import ExplainedPage from './pages/ExplainedPage';
 import { LessonPlayer } from './LessonPlayer';
 import { ExamRouter } from './ExamRouter';
@@ -183,6 +185,25 @@ export default function App() {
         }
       />
       {/* Attempt history (Phase C). Reachable by URL only until Russ turns the links on. */}
+      {/* Fourth Class course (C4A/C4B): enrollment, not a paper, is the gate. */}
+      <Route
+        path="/course/:courseCode"
+        element={
+          <ProtectedRoute requirePaper={false}>
+            <AppShell>
+              <CourseLobbyPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/course/:courseCode/test/:kind/:num"
+        element={
+          <ProtectedRoute requirePaper={false}>
+            <CourseTestPage />
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/attempts"
         element={
