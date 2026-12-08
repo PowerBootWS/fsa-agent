@@ -7,6 +7,7 @@ const { pool } = require('../services/database');
 const { loadProgress } = require('../services/course/progress');
 const { createEnrollment, grantAttempts } = require('../services/course/enrollments');
 const { startAttempt, submitAttempt, getAttempt, HttpError } = require('../services/course/attempts');
+const forms = require('../services/course/forms');
 
 const router = express.Router();
 
@@ -51,6 +52,39 @@ router.post('/admin/grants', requireAdminUser, async (req, res) => {
     return sendError(res, err, 'grant');
   }
 });
+
+// Exam forms (spec §5): draft -> frozen -> retired, new versions for changes.
+const adminRoute = (what, fn) => [requireAdminUser, async (req, res) => {
+  try {
+    return await fn(req, res);
+  } catch (err) {
+    return sendError(res, err, what);
+  }
+}];
+
+router.get('/admin/forms', ...adminRoute('list forms', async (req, res) =>
+  res.json(await forms.listForms(String(req.query.course || '')))));
+
+router.post('/admin/forms', ...adminRoute('create the form', async (req, res) => {
+  const { courseCode, kind, unitNum, label, blueprint } = req.body || {};
+  const form = await forms.createDraft({ courseCode, kind, unitNum, label, blueprint, createdBy: req.user.email });
+  return res.status(201).json(form);
+}));
+
+router.get('/admin/forms/:id', ...adminRoute('load the form', async (req, res) =>
+  res.json(await forms.getForm(req.params.id, { withKey: true }))));
+
+router.put('/admin/forms/:id/items/:position', ...adminRoute('replace the question', async (req, res) =>
+  res.json(await forms.replaceItem(req.params.id, req.params.position, (req.body || {}).itemId))));
+
+router.post('/admin/forms/:id/freeze', ...adminRoute('freeze the form', async (req, res) =>
+  res.json(await forms.freezeForm(req.params.id, req.user.email))));
+
+router.post('/admin/forms/:id/retire', ...adminRoute('retire the form', async (req, res) =>
+  res.json(await forms.retireForm(req.params.id, req.user.email, (req.body || {}).reason))));
+
+router.post('/admin/forms/:id/versions', ...adminRoute('make a new version', async (req, res) =>
+  res.status(201).json(await forms.newVersion(req.params.id, req.user.email, (req.body || {}).changeNote))));
 
 // ── Student ──
 
