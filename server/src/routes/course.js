@@ -6,7 +6,7 @@ const { loadProgress } = require('../services/course/progress');
 
 const router = express.Router();
 
-router.get('/:courseCode/progress', requireCourseEnrollment(req => req.params.courseCode), async (req, res) => {
+router.get('/:courseCode/progress', requireCourseEnrollment(req => req.params.courseCode, { readOnly: true }), async (req, res) => {
   try {
     const e = req.courseEnrollment;
     const progress = await loadProgress(e);

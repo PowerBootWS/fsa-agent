@@ -68,6 +68,29 @@ describe('042_fourth_class_course schema', () => {
     await expect(enrol('active')).resolves.toBeTruthy();
   });
 
+  it('rejects attempts and grants whose target columns do not match their kind', async () => {
+    const { rows: [e] } = await pool.query(
+      `INSERT INTO course_enrollments (user_id, course_code, status, intake_date, access_expires_at)
+       VALUES ($1, 'C4B', 'active', '2027-01-04', '2028-01-04T06:00:00Z') RETURNING id`, [userId]);
+    const att = (kind, ch, un) => pool.query(
+      `INSERT INTO course_attempts (enrollment_id, kind, chapter_num, unit_num, attempt_no) VALUES ($1,$2,$3,$4,1)`,
+      [e.id, kind, ch, un]);
+    await expect(att('chapter_quiz', 1, 1)).rejects.toMatchObject({ code: '23514' });
+    await expect(att('chapter_quiz', null, null)).rejects.toMatchObject({ code: '23514' });
+    await expect(att('unit_test', 1, 1)).rejects.toMatchObject({ code: '23514' });
+    await expect(att('final', null, 1)).rejects.toMatchObject({ code: '23514' });
+    await expect(att('chapter_quiz', 1, null)).resolves.toBeTruthy();
+    await expect(att('unit_test', null, 1)).resolves.toBeTruthy();
+    await expect(att('final', null, null)).resolves.toBeTruthy();
+    const grant = (kind, ch, un) => pool.query(
+      `INSERT INTO course_attempt_grants (enrollment_id, kind, chapter_num, unit_num, extra, granted_by, reason)
+       VALUES ($1,$2,$3,$4,1,'t','t')`, [e.id, kind, ch, un]);
+    await expect(grant('unit_test', 3, 1)).rejects.toMatchObject({ code: '23514' });
+    await expect(grant('unit_test', null, null)).rejects.toMatchObject({ code: '23514' });
+    await expect(grant('chapter_quiz', 3, 1)).rejects.toMatchObject({ code: '23514' });
+    await expect(grant('unit_test', null, 1)).resolves.toBeTruthy();
+  });
+
   it('rejects a final form with a unit number', async () => {
     await expect(pool.query(
       `INSERT INTO course_forms (course_code, kind, unit_num, form_label) VALUES ('C4A', 'final', 1, 'F01')`))

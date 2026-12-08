@@ -3,7 +3,13 @@
 // even if never submitted; only submitted scores count toward a best.
 const { PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, CHAPTER_COUNT } = require('../../config/fourthClassCourse');
 
-const key = (kind, chapterNum, unitNum) => `${kind}:${chapterNum ?? ''}:${unitNum ?? ''}`;
+// Key on the one column each kind targets, so a row carrying an irrelevant
+// column (e.g. unit_num on a chapter quiz) still counts for its target.
+function key(kind, chapterNum, unitNum) {
+  if (kind === 'chapter_quiz') return `chapter_quiz:${chapterNum}`;
+  if (kind === 'unit_test') return `unit_test:${unitNum}`;
+  return kind;
+}
 
 function computeProgress({ units, chapterCount, attempts = [], grants = [], enrollment, now = new Date() }) {
   const active = enrollment.status === 'active' && now < new Date(enrollment.accessExpiresAt);

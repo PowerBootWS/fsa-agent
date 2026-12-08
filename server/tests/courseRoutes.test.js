@@ -22,7 +22,7 @@ function buildApp() {
 
 beforeAll(async () => {
   await deleteFixtureUsersByEmailLike(pool, PATTERN);
-  for (const t of ['enrolled', 'applied']) {
+  for (const t of ['enrolled', 'applied', 'expired']) {
     const { rows } = await pool.query(
       `INSERT INTO platform_users (email, first_name, last_name) VALUES ($1,'T','T') RETURNING id`,
       [`course-rt-${t}@example.com`]);
@@ -31,8 +31,14 @@ beforeAll(async () => {
   await pool.query(
     `INSERT INTO course_enrollments (user_id, course_code, status, intake_date, access_expires_at)
      VALUES ($1,'C4A','active','2026-12-01', now() + interval '6 months'),
-            ($2,'C4A','applied','2026-12-01', now() + interval '6 months')`,
-    [users.enrolled, users.applied]);
+            ($2,'C4A','applied','2026-12-01', now() + interval '6 months'),
+            ($3,'C4A','expired','2025-01-06', now() - interval '1 day')`,
+    [users.enrolled, users.applied, users.expired]);
+  const { rows: [ex] } = await pool.query(
+    `SELECT id FROM course_enrollments WHERE user_id = $1`, [users.expired]);
+  await pool.query(
+    `INSERT INTO course_attempts (enrollment_id, kind, chapter_num, attempt_no, submitted_at, score_pct)
+     VALUES ($1, 'chapter_quiz', 1, 1, now() - interval '30 days', 80)`, [ex.id]);
 });
 
 afterAll(async () => {
@@ -63,6 +69,15 @@ describe('/api/course/:courseCode/progress', () => {
   it('403 while only applied', async () => {
     const res = await request(app).get('/api/course/C4A/progress').set('x-test-user', String(users.applied));
     expect(res.status).toBe(403);
+  });
+
+  it('an expired student can still read their record, with nothing open', async () => {
+    const res = await request(app).get('/api/course/C4A/progress').set('x-test-user', String(users.expired));
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('expired');
+    expect(res.body.progress.active).toBe(false);
+    expect(res.body.progress.chapters[0].state).toBe('passed');
+    expect(res.body.progress.chapters[1].state).toBe('locked');
   });
 
   it('200 with progress for an enrolled user', async () => {

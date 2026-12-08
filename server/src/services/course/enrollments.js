@@ -34,6 +34,16 @@ async function getLiveEnrollment(userId, courseCode, db = pool) {
   return rows[0] || null;
 }
 
+// Most recent enrollment in any status: for read-only views of a student's own
+// record after access ends (spec §7 keeps records; expired students may look).
+async function getLatestEnrollment(userId, courseCode, db = pool) {
+  if (!userId || !isCourseCode(courseCode)) return null;
+  const { rows } = await db.query(
+    `SELECT * FROM course_enrollments WHERE user_id = $1 AND course_code = $2
+      ORDER BY created_at DESC, id DESC LIMIT 1`, [userId, courseCode]);
+  return rows[0] || null;
+}
+
 async function expireDueEnrollments(now = new Date(), db = pool) {
   const { rowCount } = await db.query(
     `UPDATE course_enrollments SET status = 'expired', updated_at = now()
@@ -41,4 +51,4 @@ async function expireDueEnrollments(now = new Date(), db = pool) {
   return rowCount;
 }
 
-module.exports = { createEnrollment, getLiveEnrollment, expireDueEnrollments, accessExpiry };
+module.exports = { createEnrollment, getLiveEnrollment, getLatestEnrollment, expireDueEnrollments, accessExpiry };

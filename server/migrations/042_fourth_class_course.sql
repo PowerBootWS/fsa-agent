@@ -109,7 +109,11 @@ CREATE TABLE IF NOT EXISTS course_attempts (
   item_ids      int[],
   started_at    timestamptz NOT NULL DEFAULT now(),
   submitted_at  timestamptz,
-  score_pct     numeric(5,2) CHECK (score_pct BETWEEN 0 AND 100)
+  score_pct     numeric(5,2) CHECK (score_pct BETWEEN 0 AND 100),
+  -- Each kind names exactly its own target, so the gating tally can never miss a row.
+  CHECK ((kind = 'chapter_quiz' AND chapter_num IS NOT NULL AND unit_num IS NULL)
+      OR (kind = 'unit_test'    AND unit_num IS NOT NULL AND chapter_num IS NULL)
+      OR (kind = 'final'        AND chapter_num IS NULL AND unit_num IS NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_course_attempt_no
   ON course_attempts (enrollment_id, kind, COALESCE(chapter_num, 0), COALESCE(unit_num, 0), attempt_no);
@@ -132,5 +136,7 @@ CREATE TABLE IF NOT EXISTS course_attempt_grants (
   extra         int  NOT NULL CHECK (extra BETWEEN 1 AND 3),
   granted_by    text NOT NULL,
   reason        text NOT NULL,
-  created_at    timestamptz NOT NULL DEFAULT now()
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  CHECK ((kind = 'chapter_quiz' AND chapter_num IS NOT NULL AND unit_num IS NULL)
+      OR (kind = 'unit_test'    AND unit_num IS NOT NULL AND chapter_num IS NULL))
 );

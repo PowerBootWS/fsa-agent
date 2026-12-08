@@ -86,6 +86,11 @@ describe('computeProgress', () => {
     expect(un(other, 1).test.state).toBe('exhausted');
   });
 
+  it('an attempt row carrying an irrelevant column still counts for its target', () => {
+    const p = run([{ kind: 'chapter_quiz', chapterNum: 1, unitNum: 1, scorePct: 90 }]);
+    expect(ch(p, 1)).toMatchObject({ state: 'passed', used: 1 });
+  });
+
   it('expired enrollment locks unpassed work', () => {
     const p = run([cq(1, 70)], { now: new Date('2027-07-02T00:00:00Z') });
     expect(p.active).toBe(false);
