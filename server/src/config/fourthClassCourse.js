@@ -13,4 +13,11 @@ function isCourseCode(s) {
   return typeof s === 'string' && COURSE_CODES.includes(s);
 }
 
-module.exports = { COURSE_CODES, CHAPTER_COUNT, PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, ACCESS_MONTHS, isCourseCode };
+// Course of a content code ('C4A-3-2', 'c4a-3', 'C4A' -> 'C4A'); null otherwise.
+// Upper-cased like paperOf, because content codes arrive in either case.
+function courseOfCode(code) {
+  const c = String(code == null ? '' : code).trim().split('-')[0].toUpperCase();
+  return COURSE_CODES.includes(c) ? c : null;
+}
+
+module.exports = { courseOfCode, COURSE_CODES, CHAPTER_COUNT, PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, ACCESS_MONTHS, isCourseCode };
