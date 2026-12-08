@@ -134,7 +134,21 @@ const requireLearnHost = require('./middleware/requireLearnHost');
 app.use('/api', requireLearnHost);
 app.use('/api/validate', validateRouter);
 app.use('/api/lesson', requireAuth, requireActiveSubscription, lessonRouter);
-app.use('/api/chat', requireAuth, requireSubscriptionOrCourse, chatRouter);
+// While a Fourth Class final is open the tutor is off for every paper (spec §5).
+const { hasOpenFinal, FINAL_ON } = require('./services/course/access');
+const { pool: finalPool } = require('./services/database');
+async function refuseDuringFinal(req, res, next) {
+  try {
+    if (await hasOpenFinal(req.user && req.user.id, finalPool)) return res.status(423).json({ error: FINAL_ON });
+    return next();
+  } catch (err) {
+    console.error('final lockout check failed:', err.message);
+    return res.status(500).json({ error: 'Could not check exam status' });
+  }
+}
+app.use('/api/chat', requireAuth, refuseDuringFinal, requireSubscriptionOrCourse, chatRouter);
+// Invigilator attestation for a Fourth Class final: no account, the emailed token is the credential.
+app.use('/api/invigilate', require('./routes/invigilate'));
 // requireAuth unconditionally: this route was reachable with no credentials on
 // BOTH learn.* and fsachat.*, and platformAuth (now removed) passed through on
 // the legacy host, so it would have left the hole open there. Nothing in

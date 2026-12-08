@@ -7,13 +7,16 @@ const crypto = require('crypto');
 const { telegram } = require('fsa-common');
 const { pool } = require('../database');
 const { COURSE_NAMES, albertaDate } = require('../../config/fourthClassCourse');
-const { HttpError } = require('./attempts');
+const { HttpError, presentAttempt, withEnrollmentLock } = require('./attempts');
+const { isOpenAttempt } = require('./access');
 const { loadProgress } = require('./progress');
 const mail = require('../email');
 
 const BASE_URL = process.env.PLATFORM_BASE_URL || 'https://learn.fullsteamahead.ca';
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const LIVE_SITTING = ['booked', 'in_progress', 'submitted', 'locked'];
+const MAX_CODE_FAILURES = 5;
+const ATTEST_DAYS = 7;
 
 const sha256 = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 
@@ -246,7 +249,165 @@ async function reissueCode(sittingId, by, { db = pool } = {}) {
   return { id: r.id, status: r.status, sittingDate: r.sitting_date };
 }
 
+// ── Exam day ──
+
+const FINAL_ATTEMPT_SELECT = `
+  SELECT a.*, f.time_limit_minutes * 60 AS limit_seconds
+    FROM course_attempts a JOIN course_forms f ON f.id = a.form_id`;
+
+function codeMatches(given, hash) {
+  const a = Buffer.from(sha256(String(given || '').trim().toUpperCase()), 'hex');
+  const b = Buffer.from(String(hash), 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// The invigilator types the release code on the student's screen. Resumes an
+// open final instead of starting another. Spec §5: a random frozen form the
+// student has never had, fixed order, nothing shuffled.
+async function startFinal(enrollment, { code } = {}, { db = pool, now = new Date(), rng = Math.random } = {}) {
+  const today = albertaDate(now);
+  let failure = null;
+  const out = await withEnrollmentLock(db, enrollment.id, async client => {
+    const { rows: [sit] } = await client.query(
+      `SELECT * FROM course_final_sittings
+        WHERE enrollment_id = $1 AND sitting_date = $2::date AND status IN ('booked','in_progress','locked')
+        ORDER BY id DESC LIMIT 1 FOR UPDATE`, [enrollment.id, today]);
+    if (!sit) throw new HttpError(404, { error: 'No sitting is booked for today.' });
+    if (sit.status === 'locked') {
+      throw new HttpError(423, { error: 'Too many wrong codes. Your instructor has been told and will send your invigilator a new code.' });
+    }
+    if (sit.status === 'in_progress') {
+      const { rows: [a] } = await client.query(`${FINAL_ATTEMPT_SELECT} WHERE a.id = $1`, [sit.attempt_id]);
+      if (a && isOpenAttempt(a, now)) return presentAttempt(client, a, { resumed: true });
+      throw new HttpError(409, { error: 'This final exam has ended.' });
+    }
+    if (!codeMatches(code, sit.code_hash)) {
+      const failures = sit.code_failures + 1;
+      const locked = failures >= MAX_CODE_FAILURES;
+      await client.query('UPDATE course_final_sittings SET code_failures = $2, status = $3 WHERE id = $1',
+        [sit.id, failures, locked ? 'locked' : 'booked']);
+      failure = { locked, sittingId: sit.id };
+      return null;
+    }
+    const { rows: forms } = await client.query(
+      `SELECT f.id FROM course_forms f
+        WHERE f.course_code = $1 AND f.kind = 'final' AND f.status = 'frozen'
+          AND f.id NOT IN (SELECT form_id FROM course_attempts WHERE enrollment_id = $2 AND form_id IS NOT NULL)
+        ORDER BY f.id`, [enrollment.course_code, enrollment.id]);
+    if (!forms.length) {
+      failure = { noForm: true };
+      return null;
+    }
+    const form = forms[Math.floor(rng() * forms.length)];
+    const { rows: items } = await client.query(
+      'SELECT item_id FROM course_form_items WHERE form_id = $1 ORDER BY position', [form.id]);
+    const { rows: [{ n }] } = await client.query(
+      `SELECT count(*)::int AS n FROM course_attempts WHERE enrollment_id = $1 AND kind = 'final'`, [enrollment.id]);
+    const { rows: [inserted] } = await client.query(
+      `INSERT INTO course_attempts (enrollment_id, kind, attempt_no, form_id, item_ids, started_at)
+       VALUES ($1,'final',$2,$3,$4,$5) RETURNING id`, [enrollment.id, n + 1, form.id, items.map(i => i.item_id), now]);
+    await client.query(`UPDATE course_final_sittings SET status = 'in_progress', attempt_id = $2 WHERE id = $1`, [sit.id, inserted.id]);
+    const { rows: [a] } = await client.query(`${FINAL_ATTEMPT_SELECT} WHERE a.id = $1`, [inserted.id]);
+    return presentAttempt(client, a, { resumed: false });
+  });
+  if (failure && failure.noForm) {
+    const student = await studentOf(db, enrollment);
+    await notify(`⚠️ No unused frozen final form left for ${student.fullName} <${student.email}> (${enrollment.course_code}). ` +
+      'They are at the exam room now. Freeze another form.');
+    throw new HttpError(503, { error: 'No exam form is available. Your instructor has been notified.' });
+  }
+  if (failure) {
+    if (failure.locked) {
+      const student = await studentOf(db, enrollment);
+      await notify(`🔒 Final sitting locked after ${MAX_CODE_FAILURES} wrong release codes: ${student.fullName} <${student.email}>. ` +
+        `Reissue the code: ${BASE_URL}/instructor/finals`);
+    }
+    throw new HttpError(403, { error: 'That code is not right.' });
+  }
+  return { ...out, kind: 'final' };
+}
+
+// ── Invigilator attestation (public, by token) ──
+
+async function sittingByToken(db, token) {
+  const t = String(token || '');
+  if (!/^[0-9a-f]{64}$/.test(t)) throw new HttpError(404, { error: 'Not found' });
+  const { rows: [s] } = await db.query(
+    `SELECT s.*, s.sitting_date::text AS sitting_date, e.course_code, e.user_id, a.submitted_at AS a_submitted_at,
+            a.started_at AS a_started_at, a.item_ids AS a_item_ids, f.time_limit_minutes * 60 AS a_limit_seconds
+       FROM course_final_sittings s JOIN course_enrollments e ON e.id = s.enrollment_id
+       LEFT JOIN course_attempts a ON a.id = s.attempt_id LEFT JOIN course_forms f ON f.id = a.form_id
+      WHERE s.attest_token_hash = $1`, [sha256(t)]);
+  if (!s) throw new HttpError(404, { error: 'Not found' });
+  return s;
+}
+
+function attestWindowOver(s, now) {
+  const last = new Date(new Date(`${s.sitting_date}T00:00:00Z`).getTime() + ATTEST_DAYS * 86400e3).toISOString().slice(0, 10);
+  return albertaDate(now) > last;
+}
+
+function examFinished(s, now) {
+  if (!s.attempt_id) return false;
+  return !!s.a_submitted_at || !isOpenAttempt(
+    { started_at: s.a_started_at, submitted_at: s.a_submitted_at, item_ids: s.a_item_ids, limit_seconds: s.a_limit_seconds }, now);
+}
+
+async function getInvigilation(token, { db = pool, now = new Date() } = {}) {
+  const s = await sittingByToken(db, token);
+  const { rows: [u] } = await db.query('SELECT first_name, last_name FROM platform_users WHERE id = $1', [s.user_id]);
+  let status;
+  if (s.attested_at) status = 'attested';
+  else if (attestWindowOver(s, now)) status = 'expired';
+  else if (['cancelled', 'voided'].includes(s.status)) status = 'closed';
+  else if (examFinished(s, now)) status = 'finished';
+  else status = s.attempt_id ? 'in_progress' : 'not_started';
+  return {
+    studentName: `${u.first_name || ''} ${u.last_name || ''}`.trim(), courseName: COURSE_NAMES[s.course_code],
+    sittingDate: s.sitting_date, status, canAttest: status === 'finished',
+  };
+}
+
+async function attest(token, input = {}, { db = pool, now = new Date() } = {}) {
+  const s = await sittingByToken(db, token);
+  if (s.attested_at) throw new HttpError(409, { error: 'The attestation for this exam has already been received.' });
+  if (attestWindowOver(s, now)) throw new HttpError(410, { error: 'This attestation link has expired. Please reply to the email you received.' });
+  if (!['in_progress', 'submitted'].includes(s.status) || !examFinished(s, now)) {
+    throw new HttpError(409, { error: 'The exam has not finished yet.' });
+  }
+  const a = {
+    invigilatorName: clean(input.invigilatorName), idType: clean(input.idType),
+    idChecked: input.idChecked === true, conditionsMet: input.conditionsMet === true, incidents: clean(input.incidents),
+  };
+  if (!a.invigilatorName) throw new HttpError(400, { error: 'Type your full name to sign the attestation.' });
+  const clean_ = a.idChecked && a.conditionsMet && !a.incidents;
+  await db.query(
+    `UPDATE course_final_sittings SET attestation = $2, attested_at = $3, status = $4 WHERE id = $1`,
+    [s.id, JSON.stringify(a), now, clean_ ? 'accepted' : 'flagged']);
+  if (!clean_) {
+    const { rows: [u] } = await db.query('SELECT email, first_name, last_name FROM platform_users WHERE id = $1', [s.user_id]);
+    await notify(`🚩 Final exam attestation needs review: ${u.first_name || ''} ${u.last_name || ''} <${u.email}> (${s.course_code}).\n` +
+      `ID checked: ${a.idChecked ? 'yes' : 'NO'} · Conditions met: ${a.conditionsMet ? 'yes' : 'NO'}\n` +
+      (a.incidents ? `Incidents: ${a.incidents}\n` : '') + `Accept or void: ${BASE_URL}/instructor/finals`);
+  }
+  return { status: clean_ ? 'accepted' : 'flagged' };
+}
+
+// Instructor review of a flagged (or never-attested) sitting.
+async function decideSitting(id, { accept, note, by } = {}, { db = pool } = {}) {
+  const { rows: [r] } = await db.query(
+    `UPDATE course_final_sittings SET status = $2, decided_by = $3, decided_at = now(), decision_note = $4
+      WHERE id = $1 AND status IN ('flagged','submitted') RETURNING id, status`,
+    [Number(id), accept ? 'accepted' : 'voided', by, clean(note) || null]);
+  if (!r) {
+    const { rows } = await db.query('SELECT 1 FROM course_final_sittings WHERE id = $1', [Number(id)]);
+    throw rows.length ? new HttpError(409, { error: 'Only a submitted or flagged sitting can be accepted or voided.' }) : new HttpError(404, { error: 'Not found' });
+  }
+  return r;
+}
+
 module.exports = {
   albertaDate, sha256, nominateInvigilator, listInvigilators, decideInvigilator, listNominations,
   bookSitting, cancelSitting, reissueCode, listSittings, LIVE_SITTING,
+  startFinal, getInvigilation, attest, decideSitting,
 };

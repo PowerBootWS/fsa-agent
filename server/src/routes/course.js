@@ -99,6 +99,11 @@ router.post('/admin/invigilators/:id/decision', ...adminRoute('record the decisi
 router.post('/admin/sittings/:id/reissue', ...adminRoute('reissue the code', async (req, res) =>
   res.json(await finals.reissueCode(req.params.id, req.user.email))));
 
+router.post('/admin/sittings/:id/decision', ...adminRoute('record the decision', async (req, res) => {
+  const { accept, note } = req.body || {};
+  return res.json(await finals.decideSitting(req.params.id, { accept: accept === true, note, by: req.user.email }));
+}));
+
 // ── Student ──
 
 router.get('/:courseCode/progress', requireCourseEnrollment(req => req.params.courseCode, { readOnly: true }), async (req, res) => {
@@ -148,6 +153,12 @@ router.post('/:courseCode/final/sittings', ...studentRoute(requireCurrentEnrollm
 
 router.post('/:courseCode/final/sittings/:id/cancel', ...studentRoute(requireCurrentEnrollment, 'cancel the sitting', async (req, res) =>
   res.json(await finals.cancelSitting(req.courseEnrollment, req.params.id))));
+
+// The invigilator types the release code on the student's screen.
+router.post('/:courseCode/final/start', ...studentRoute(requireCurrentEnrollment, 'start the final exam', async (req, res) => {
+  const out = await finals.startFinal(req.courseEnrollment, req.body || {});
+  return res.status(out.resumed ? 200 : 201).json(out);
+}));
 
 router.post('/:courseCode/attempts', requireCurrentEnrollment, async (req, res) => {
   try {

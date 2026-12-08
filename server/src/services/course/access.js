@@ -10,10 +10,37 @@ const SUBMIT_GRACE_SECONDS = 120;
 const NOT_ENROLLED = 'You are not enrolled in this course.';
 const LOCKED = 'This chapter is locked. Pass the previous quiz or unit test first.';
 const TUTOR_OFF = 'The tutor is off while a quiz or test is in progress.';
+const FINAL_ON = 'Course content is closed during your final exam.';
+
+// Time limit of an attempt row: a final carries its form's limit (limit_seconds,
+// joined from course_forms); quizzes and unit tests allow 90 s per question.
+function attemptLimitSeconds(row) {
+  if (row.limit_seconds !== undefined && row.limit_seconds !== null) return Number(row.limit_seconds);
+  const n = Array.isArray(row.item_ids) ? row.item_ids.length : 0;
+  return n * SECONDS_PER_QUESTION;
+}
 
 function attemptDeadline(row) {
-  const n = Array.isArray(row.item_ids) ? row.item_ids.length : 0;
-  return new Date(new Date(row.started_at).getTime() + (n * SECONDS_PER_QUESTION + SUBMIT_GRACE_SECONDS) * 1000);
+  return new Date(new Date(row.started_at).getTime() + (attemptLimitSeconds(row) + SUBMIT_GRACE_SECONDS) * 1000);
+}
+
+// Every unsubmitted attempt of the user, across all their courses, with its limit.
+async function unsubmittedAttempts(userId, db) {
+  const { rows } = await db.query(
+    `SELECT a.kind, a.started_at, a.submitted_at, a.item_ids,
+            CASE WHEN a.kind = 'final' THEN f.time_limit_minutes * 60 END AS limit_seconds
+       FROM course_attempts a
+       JOIN course_enrollments e ON e.id = a.enrollment_id
+       LEFT JOIN course_forms f ON f.id = a.form_id
+      WHERE e.user_id = $1 AND a.submitted_at IS NULL`, [userId]);
+  return rows;
+}
+
+// True while the user is writing a final: everything course-side and the tutor close.
+async function hasOpenFinal(userId, db, now = new Date()) {
+  if (!userId) return false;
+  const rows = await unsubmittedAttempts(userId, db);
+  return rows.some(r => r.kind === 'final' && isOpenAttempt(r, now));
 }
 
 // Unsubmitted and still inside its time limit plus grace. Past that it is closed.
@@ -23,6 +50,7 @@ function isOpenAttempt(row, now = new Date()) {
 
 async function checkCourseContent(userId, code, { db, now = new Date(), forTutor = false } = {}) {
   const course = courseOfCode(code);
+  if (course && await hasOpenFinal(userId, db, now)) return { ok: false, status: 423, error: FINAL_ON };
   const enrollment = course && await getLiveEnrollment(userId, course, db);
   if (!enrollment || enrollment.status !== 'active' || !(now < new Date(enrollment.access_expires_at))) {
     return { ok: false, status: 403, error: NOT_ENROLLED };
@@ -37,13 +65,10 @@ async function checkCourseContent(userId, code, { db, now = new Date(), forTutor
   }
   if (forTutor) {
     // Any of the student's courses: an open C4A test also closes the C4B tutor.
-    const { rows } = await db.query(
-      `SELECT a.started_at, a.submitted_at, a.item_ids FROM course_attempts a
-         JOIN course_enrollments e ON e.id = a.enrollment_id
-        WHERE e.user_id = $1 AND a.submitted_at IS NULL`, [userId]);
+    const rows = await unsubmittedAttempts(userId, db);
     if (rows.some(r => isOpenAttempt(r, now))) return { ok: false, status: 423, error: TUTOR_OFF };
   }
   return { ok: true, status: 200, enrollment };
 }
 
-module.exports = { checkCourseContent, isOpenAttempt, attemptDeadline, SECONDS_PER_QUESTION, SUBMIT_GRACE_SECONDS };
+module.exports = { checkCourseContent, isOpenAttempt, attemptDeadline, attemptLimitSeconds, hasOpenFinal, FINAL_ON, SECONDS_PER_QUESTION, SUBMIT_GRACE_SECONDS };
