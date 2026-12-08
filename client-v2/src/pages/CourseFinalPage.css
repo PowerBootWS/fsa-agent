@@ -1,0 +1,31 @@
+/* Fourth Class course final exam page. Prefix cf-. Palette matches the course lobby. */
+.cf-page { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; color: #F4F5F7; font-family: 'Barlow', -apple-system, sans-serif; }
+.cf-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; border-bottom: 2px solid #E8720C; padding-bottom: 12px; margin-bottom: 16px; }
+.cf-title { margin: 0; font-family: 'Barlow Condensed', sans-serif; font-size: 26px; color: #E8720C; text-transform: uppercase; letter-spacing: 0.03em; }
+.cf-card { background: #1C2333; border-radius: 10px; padding: 16px; }
+.cf-h3 { margin: 16px 0 8px; font-size: 17px; }
+.cf-h3:first-child { margin-top: 0; }
+.cf-list { list-style: none; margin: 0; padding: 0; }
+.cf-item { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 0; border-top: 1px solid #2A3245; }
+.cf-item:first-child { border-top: none; }
+.cf-name { font-weight: 600; }
+.cf-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #2A3245; color: #C9CED6; }
+.cf-badge--approved { background: #1F3D2A; color: #8CE99A; }
+.cf-badge--rejected { background: #4A1F1F; color: #FFA8A8; }
+.cf-form { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: 1px solid #2A3245; }
+.cf-field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.cf-field input, .cf-field select { background: #0D1117; color: #F4F5F7; border: 1px solid #2A3245; border-radius: 6px; padding: 8px; font-size: 15px; }
+.cf-btn { align-self: flex-start; background: #E8720C; color: #0D1117; font-weight: 600; padding: 8px 16px; border: none; border-radius: 6px; text-decoration: none; cursor: pointer; font-size: 15px; }
+.cf-btn:disabled { opacity: 0.6; cursor: default; }
+.cf-btn--ghost { background: transparent; color: #A5D8FF; border: 1px solid #2A3245; }
+.cf-sitting { display: flex; flex-direction: column; gap: 10px; }
+.cf-start { display: inline-block; }
+.cf-banner { background: #1F3D2A; border: 1px solid #51CF66; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }
+.cf-pass { color: #8CE99A; font-weight: 600; }
+.cf-muted { color: #8B93A1; font-size: 13px; }
+.cf-error { color: #FFA8A8; }
+.cf-link { color: #A5D8FF; }
+@media (max-width: 768px) {
+  .cf-page { padding: 16px 10px 40px; }
+  .cf-btn { align-self: stretch; text-align: center; }
+}

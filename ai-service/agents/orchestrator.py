@@ -81,8 +81,13 @@ def _class_prefix(lesson_id):
     """
     Certification-level digit of a lesson code ('2B1-1-1' → '2'), used to keep
     library search inside the papers the student can actually open. None for a
-    numeric id or anything without a leading level digit.
+    numeric id or anything without a leading level digit. A Fourth Class course
+    lesson ('C4A-3-2') returns its course code ('C4A'), so the course tutor only
+    searches its own course and never the exam-prep papers or another level.
     """
+    course = re.match(r'^(C4[AB])(?:-|$)', str(lesson_id).strip(), re.IGNORECASE)
+    if course:
+        return course.group(1).upper()
     m = re.match(r'^([1-4])[A-Z]', str(lesson_id), re.IGNORECASE)
     return m.group(1) if m else None
 

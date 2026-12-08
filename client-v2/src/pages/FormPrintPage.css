@@ -1,0 +1,22 @@
+/* Print-ready exam form. Prefix fp-. Black on white on screen and on paper. */
+.fp-page { max-width: 800px; margin: 0 auto; padding: 24px; background: #fff; color: #000; font-family: Georgia, 'Times New Roman', serif; font-size: 15px; min-height: 100vh; }
+.fp-header { border-bottom: 2px solid #000; margin-bottom: 16px; padding-bottom: 8px; }
+.fp-title { font-size: 18px; margin: 0 0 6px; }
+.fp-meta { margin: 4px 0; font-size: 13px; }
+.fp-draft { margin: 0 0 8px; padding: 6px; border: 3px solid #000; text-align: center; font-weight: 700; font-size: 20px; letter-spacing: 0.1em; }
+.fp-questions { padding-left: 24px; }
+.fp-question { margin-bottom: 14px; break-inside: avoid; page-break-inside: avoid; }
+.fp-options { list-style: none; padding-left: 8px; margin: 6px 0 0; }
+.fp-option { display: flex; gap: 8px; margin: 2px 0; }
+.fp-letter { font-weight: 700; min-width: 20px; }
+.fp-answer { margin: 4px 0 0; font-weight: 700; }
+.fp-blueprint { break-before: page; page-break-before: always; }
+.fp-blueprint table { border-collapse: collapse; }
+.fp-blueprint th, .fp-blueprint td { border: 1px solid #000; padding: 4px 12px; }
+@media print {
+  .fp-page { padding: 0; max-width: none; }
+  @page { margin: 18mm; }
+}
+@media (max-width: 768px) {
+  .fp-page { padding: 12px; }
+}

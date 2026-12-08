@@ -103,7 +103,10 @@ app.get('/health', (req, res) => {
 
 // Auth middleware
 const requireAuth = require('./middleware/requireAuth');
+// Closes study paths while a Fourth Class final is open (spec §5).
+const refuseDuringFinal = require('./middleware/refuseDuringFinal');
 const requireActiveSubscription = require('./middleware/requireActiveSubscription');
+const requireSubscriptionOrCourse = require('./middleware/requireSubscriptionOrCourse');
 const { requirePaperEntitlement } = require('./middleware/requirePaperEntitlement');
 
 // platformAuth used to call requireAuth only when the Host header contained
@@ -132,8 +135,10 @@ app.use('/api', limiter);
 const requireLearnHost = require('./middleware/requireLearnHost');
 app.use('/api', requireLearnHost);
 app.use('/api/validate', validateRouter);
-app.use('/api/lesson', requireAuth, requireActiveSubscription, lessonRouter);
-app.use('/api/chat', requireAuth, requireActiveSubscription, chatRouter);
+app.use('/api/lesson', requireAuth, refuseDuringFinal, requireActiveSubscription, lessonRouter);
+app.use('/api/chat', requireAuth, refuseDuringFinal, requireSubscriptionOrCourse, chatRouter);
+// Invigilator attestation for a Fourth Class final: no account, the emailed token is the credential.
+app.use('/api/invigilate', require('./routes/invigilate'));
 // requireAuth unconditionally: this route was reachable with no credentials on
 // BOTH learn.* and fsachat.*, and platformAuth (now removed) passed through on
 // the legacy host, so it would have left the hole open there. Nothing in
@@ -142,12 +147,17 @@ app.use('/api/chat', requireAuth, requireActiveSubscription, chatRouter);
 app.use('/api/progress', requireAuth, requireActiveSubscription, progressRouter);
 // Practice exam / chapter quiz attempt history (Phase B, 2026-11-10).
 const attemptsRouter = require('./routes/attempts');
-app.use('/api/attempts', requireAuth, requireActiveSubscription, attemptsRouter);
+app.use('/api/attempts', requireAuth, refuseDuringFinal, requireActiveSubscription, attemptsRouter);
 // Behind requireAuth but NOT requireActiveSubscription: how a lapsed
 // subscriber behaves in the weeks before they leave is exactly the thing
 // worth being able to see (backlog #113).
 const eventsRouter = require('./routes/events');
 app.use('/api/events', requireAuth, eventsRouter);
+// ABSA-accepted Fourth Class course (C4A/C4B). Behind requireAuth but NOT
+// requireActiveSubscription: course students may hold no subscription; the
+// router checks the course enrollment per code (requireCourseEnrollment).
+const courseRouter = require('./routes/course');
+app.use('/api/course', requireAuth, courseRouter);
 // /api/chat-history (server/src/routes/chat-history.js) and /api/responses
 // (server/src/routes/responses.js, both POST / and GET
 // /chapter-weights/:user/:courseId) were deleted outright (backlog #88,
@@ -186,23 +196,24 @@ app.use('/api/practice-exam', practiceExamRouter);
 const { apiRouter: explainedApiRouter, mediaRouter: explainedMediaRouter } = require('./routes/explained');
 app.use('/api/explained', explainedApiRouter);
 app.use('/api/internal/mini-lessons', require('./routes/miniLessonInternal'));
+app.use('/api/internal/course', require('./routes/courseInternal'));
 
 // v2 routes
 const v2LessonRouter = require('./routes/v2/lesson');
 const { gateLessonAccess } = require('./middleware/platformGate');
-app.use('/api/v2/lesson', requireAuth, requireActiveSubscription, gateLessonAccess, v2LessonRouter);
+app.use('/api/v2/lesson', requireAuth, refuseDuringFinal, requireSubscriptionOrCourse, gateLessonAccess, v2LessonRouter);
 
 const v2SessionRouter = require('./routes/v2/session');
-app.use('/api/v2/session', requireAuth, requireActiveSubscription, v2SessionRouter);
+app.use('/api/v2/session', requireAuth, refuseDuringFinal, requireSubscriptionOrCourse, v2SessionRouter);
 
 const v2CheckpointRouter = require('./routes/v2/checkpoint');
-app.use('/api/v2/checkpoint', requireAuth, requireActiveSubscription, v2CheckpointRouter);
+app.use('/api/v2/checkpoint', requireAuth, refuseDuringFinal, requireSubscriptionOrCourse, v2CheckpointRouter);
 
 const v2CourseRouter = require('./routes/v2/course');
-app.use('/api/v2/course', requireAuth, requireActiveSubscription, v2CourseRouter);
+app.use('/api/v2/course', requireAuth, refuseDuringFinal, requireSubscriptionOrCourse, v2CourseRouter);
 
 const v2ProgressRouter = require('./routes/v2/progress');
-app.use('/api/v2/progress', requireAuth, requireActiveSubscription, v2ProgressRouter);
+app.use('/api/v2/progress', requireAuth, requireSubscriptionOrCourse, v2ProgressRouter);
 
 // Reporting a bad question is not a subscription-gated feature: anyone who can
 // reach a question must be able to say it is wrong.
@@ -282,11 +293,13 @@ const MEDIA_DIR = process.env.MEDIA_DIR || '/srv/fsa-media';
 app.use(
   '/media',
   requireAuth,
-  requireActiveSubscription,
+  refuseDuringFinal,
+  // Subscribers, or Fourth Class course students (their own course only, below).
+  requireSubscriptionOrCourse,
   // The entitlement check below reads the first path segment, but the static
-  // handler resolves encoded '..' and empty segments itself, so
-  // '/media/2A1-1-1/..%2F3A1-1-1/x.mp3' or '/media///3A1-1-1/x.mp3' reached a
-  // paper the student does not hold (review 2026-12-07). Only '/<code>/<file>' passes.
+  // handler resolves '..', encoded slashes and empty segments itself, so
+  // '/media/C4A-1-1/..%2F2B1-1-1/x.mp3' or '/media///2B1-1-1/x.mp3' reached
+  // another paper's folder (Plan 2 review). Only '/<lesson code>/<file>' passes.
   (req, res, next) => {
     let p;
     try { p = decodeURIComponent(req.path); } catch { p = ''; }

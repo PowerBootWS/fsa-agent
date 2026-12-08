@@ -1,0 +1,27 @@
+/* Fourth Class course quiz / unit test page. Prefix ct-. */
+.ct-page { max-width: 820px; margin: 0 auto; padding: 24px 16px 48px; color: #F4F5F7; font-family: 'Barlow', -apple-system, sans-serif; }
+.ct-bar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #0D1117; padding: 8px 0; border-bottom: 2px solid #E8720C; }
+.ct-title { margin: 0; font-size: 22px; }
+.ct-clock { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 700; color: #E8720C; }
+.ct-questions { padding-left: 24px; }
+.ct-question { background: #1C2333; border-radius: 10px; padding: 12px 16px; margin: 12px 0; }
+.ct-qtext { margin-bottom: 8px; }
+.ct-option { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
+.ct-option input { margin-top: 4px; }
+.ct-submit { background: #E8720C; color: #0D1117; font-weight: 700; border: none; border-radius: 6px; padding: 10px 24px; font-size: 16px; cursor: pointer; }
+.ct-score { font-size: 40px; font-weight: 700; margin: 8px 0 0; }
+.ct-pass { color: #8CE99A; font-weight: 600; }
+.ct-fail { color: #FFA8A8; font-weight: 600; }
+.ct-results { padding-left: 20px; }
+.ct-right { color: #8CE99A; }
+.ct-wrong { color: #FFA8A8; }
+.ct-back { display: inline-block; margin-top: 16px; color: #A5D8FF; }
+.ct-muted { color: #8B93A1; font-size: 14px; font-weight: 400; }
+.ct-error { color: #FFA8A8; }
+@media (max-width: 768px) {
+  .ct-page { padding: 12px 8px 40px; }
+  .ct-questions { padding-left: 18px; }
+  .ct-submit { width: 100%; }
+}
+/* Final exam release code (CourseFinalExamPage). */
+.ct-code { display: block; margin: 8px 0 12px; width: 100%; max-width: 280px; background: #0D1117; color: #F4F5F7; border: 1px solid #2A3245; border-radius: 6px; padding: 10px; font-size: 20px; letter-spacing: 0.2em; text-transform: uppercase; }

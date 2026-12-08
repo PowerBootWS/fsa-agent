@@ -6,6 +6,7 @@ import AnnouncementModal from './AnnouncementModal';
 import ContactSupportModal from './ContactSupportModal';
 import NpsPrompt from './NpsPrompt';
 import ClassSwitcher from './ClassSwitcher';
+import { COURSE_NAMES } from '../utils/course';
 
 export default function AppShell({ children }) {
   const navigate = useNavigate();
@@ -101,9 +102,19 @@ export default function AppShell({ children }) {
         <NavLink to="/lobby" className={({ isActive }) => `as-nav-item${isActive ? ' as-nav-item--active' : ''}`}>
           📚 Courses
         </NavLink>
+        {(accountInfo?.courses || []).map(c => (
+          <NavLink key={c.courseCode} to={`/course/${c.courseCode}`} className={({ isActive }) => `as-nav-item${isActive ? ' as-nav-item--active' : ''}`}>
+            🎓 {COURSE_NAMES[c.courseCode] || c.courseCode}
+          </NavLink>
+        ))}
         {hasCourse && (
           <NavLink to="/attempts" className={({ isActive }) => `as-nav-item as-nav-attempts${isActive ? ' as-nav-item--active' : ''}`}>
             📝 Past attempts
+          </NavLink>
+        )}
+        {accountInfo?.is_admin && (
+          <NavLink to="/instructor/finals" className={({ isActive }) => `as-nav-item${isActive ? ' as-nav-item--active' : ''}`}>
+            🧑‍🏫 Instructor
           </NavLink>
         )}
         <NavLink to="/jobs" className={({ isActive }) => `as-nav-item${isActive ? ' as-nav-item--active' : ''}`}>

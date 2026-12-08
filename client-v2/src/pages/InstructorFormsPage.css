@@ -1,0 +1,37 @@
+/* Instructor screens (forms and finals). Prefix if-. Palette matches the course pages. */
+.if-page { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; color: #F4F5F7; font-family: 'Barlow', -apple-system, sans-serif; }
+.if-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; border-bottom: 2px solid #E8720C; padding-bottom: 10px; margin-bottom: 16px; }
+.if-title { margin: 0; font-family: 'Barlow Condensed', sans-serif; font-size: 26px; color: #E8720C; text-transform: uppercase; letter-spacing: 0.03em; }
+.if-tabs { display: flex; gap: 12px; }
+.if-tab { color: #A5D8FF; text-decoration: none; padding: 4px 8px; border-radius: 6px; }
+.if-tab--active { background: #1F3A5F; }
+.if-h2 { margin: 0 0 10px; font-size: 18px; }
+.if-card { background: #1C2333; border-radius: 10px; padding: 16px; margin: 16px 0; }
+.if-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
+.if-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #C9CED6; }
+.if-field input, .if-field select, .if-field textarea { background: #0D1117; color: #F4F5F7; border: 1px solid #2A3245; border-radius: 6px; padding: 6px 8px; font-size: 14px; }
+.if-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.if-count input { width: 100%; box-sizing: border-box; }
+.if-scroll { overflow-x: auto; }
+.if-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.if-table th, .if-table td { text-align: left; padding: 8px; border-bottom: 1px solid #2A3245; vertical-align: top; }
+.if-table th { color: #8B93A1; font-weight: 600; }
+.if-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.if-status { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #2A3245; color: #C9CED6; }
+.if-status--frozen, .if-status--accepted, .if-status--approved { background: #1F3D2A; color: #8CE99A; }
+.if-status--retired, .if-status--voided, .if-status--rejected, .if-status--locked { background: #4A1F1F; color: #FFA8A8; }
+.if-status--flagged { background: #3B2A12; color: #FFC078; }
+.if-btn { background: #E8720C; color: #0D1117; font-weight: 600; padding: 5px 10px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.if-btn--ghost { background: transparent; color: #A5D8FF; border: 1px solid #2A3245; }
+.if-link { color: #A5D8FF; font-size: 13px; }
+.if-list { list-style: none; margin: 0; padding: 0; }
+.if-nom { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 10px 0; border-top: 1px solid #2A3245; }
+.if-nom:first-child { border-top: none; }
+.if-nom-name { font-weight: 600; }
+.if-muted { color: #8B93A1; font-size: 13px; }
+.if-error { color: #FFA8A8; }
+.if-error ul { margin: 4px 0 0; padding-left: 18px; }
+@media (max-width: 768px) {
+  .if-page { padding: 16px 10px 40px; }
+  .if-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

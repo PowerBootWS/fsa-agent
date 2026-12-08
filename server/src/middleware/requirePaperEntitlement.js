@@ -6,6 +6,8 @@
 // audit, 2026-10-21. Fails closed: an unknown paper is a 404, an error is a 500.
 const { pool } = require('../services/database');
 const { PAPERS_BY_CLASS } = require('../config/papersForClass');
+const { courseOfCode } = require('../config/fourthClassCourse');
+const { checkCourseContent } = require('../services/course/access');
 
 const ALL_PAPERS = new Set(Object.values(PAPERS_BY_CLASS).flat());
 
@@ -31,12 +33,18 @@ async function paperOf(code, db = pool) {
   return ALL_PAPERS.has(paper) ? paper : null;
 }
 
-function requirePaperEntitlement(getCode, { db } = {}) {
+function requirePaperEntitlement(getCode, { db, forTutor = false } = {}) {
   return async function paperEntitlement(req, res, next) {
     const code = getCode(req);
     // Missing parameter: let the route return its own 400.
     if (code === undefined || code === null || code === '') return next();
     try {
+      // Fourth Class course codes (C4A/C4B) follow the course's enrollment and
+      // chapter gating, not subscriptions. services/course/access.js.
+      if (courseOfCode(code)) {
+        const r = await checkCourseContent(req.user && req.user.id, code, { db: db || pool, forTutor });
+        return r.ok ? next() : res.status(r.status).json({ error: r.error });
+      }
       const paper = await paperOf(code, db || pool);
       if (!paper) return res.status(404).json({ error: 'Not found' });
       const papers = await entitledPapers(req.user && req.user.id, db || pool);

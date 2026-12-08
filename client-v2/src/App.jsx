@@ -28,6 +28,14 @@ import HomePage from './pages/HomePage';
 import AffiliatePage from './pages/AffiliatePage';
 import AttemptsPage from './pages/AttemptsPage';
 import AttemptDetailPage from './pages/AttemptDetailPage';
+import CourseLobbyPage from './pages/CourseLobbyPage';
+import CourseTestPage from './pages/CourseTestPage';
+import CourseFinalPage from './pages/CourseFinalPage';
+import CourseFinalExamPage from './pages/CourseFinalExamPage';
+import InvigilatePage from './pages/InvigilatePage';
+import InstructorFormsPage from './pages/InstructorFormsPage';
+import InstructorFinalsPage from './pages/InstructorFinalsPage';
+import FormPrintPage from './pages/FormPrintPage';
 import ExplainedPage from './pages/ExplainedPage';
 import { LessonPlayer } from './LessonPlayer';
 import { ExamRouter } from './ExamRouter';
@@ -183,6 +191,59 @@ export default function App() {
         }
       />
       {/* Attempt history (Phase C). Reachable by URL only until Russ turns the links on. */}
+      {/* Fourth Class course (C4A/C4B): enrollment, not a paper, is the gate. */}
+      <Route
+        path="/course/:courseCode"
+        element={
+          <ProtectedRoute requirePaper={false}>
+            <AppShell>
+              <CourseLobbyPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/course/:courseCode/final"
+        element={
+          <ProtectedRoute requirePaper={false}>
+            <AppShell>
+              <CourseFinalPage />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+      {/* Exam mode: no AppShell, no nav, no links out until submitted. */}
+      <Route
+        path="/course/:courseCode/final/exam"
+        element={
+          <ProtectedRoute requirePaper={false}>
+            <CourseFinalExamPage />
+          </ProtectedRoute>
+        }
+      />
+      {/* Instructor screens (ADMIN_EMAILS; the API answers 403 to everyone else). */}
+      <Route
+        path="/instructor/forms"
+        element={<ProtectedRoute requirePaper={false}><AppShell><InstructorFormsPage /></AppShell></ProtectedRoute>}
+      />
+      <Route
+        path="/instructor/finals"
+        element={<ProtectedRoute requirePaper={false}><AppShell><InstructorFinalsPage /></AppShell></ProtectedRoute>}
+      />
+      <Route
+        path="/instructor/forms/:id/print"
+        element={<ProtectedRoute requirePaper={false}><FormPrintPage /></ProtectedRoute>}
+      />
+      {/* Invigilator attestation: public, the emailed token is the credential. */}
+      <Route path="/invigilate/:token" element={<InvigilatePage />} />
+      <Route
+        path="/course/:courseCode/test/:kind/:num"
+        element={
+          <ProtectedRoute requirePaper={false}>
+            <CourseTestPage />
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/attempts"
         element={

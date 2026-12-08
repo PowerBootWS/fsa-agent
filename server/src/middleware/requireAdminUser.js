@@ -6,15 +6,21 @@
 // identity, this checks that identity against an allowlist.
 //
 // Fails closed: an unset or empty ADMIN_EMAILS admits nobody.
-module.exports = function requireAdminUser(req, res, next) {
+function isAdminEmail(email) {
   const allowed = (process.env.ADMIN_EMAILS || '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
+  const e = String(email || '').trim().toLowerCase();
+  return !!e && allowed.includes(e);
+}
 
-  const email = (req.user?.email || '').trim().toLowerCase();
-  if (!email || !allowed.includes(email)) {
+function requireAdminUser(req, res, next) {
+  if (!isAdminEmail(req.user?.email)) {
     return res.status(403).json({ error: 'Forbidden' });
   }
   next();
-};
+}
+
+module.exports = requireAdminUser;
+module.exports.isAdminEmail = isAdminEmail;

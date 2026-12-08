@@ -4,11 +4,13 @@
 // active subscription at all, there's no class to pick a paper for — send it to /lobby
 // instead," which now handles the no-course case itself (an enroll prompt). Routes that
 // are simply optional-paper (Profile, Jobs) must NOT set this.
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { isFourthClassCode } from '../utils/fourthClass';
+import { isCourseLessonCode } from '../utils/course';
 
 export default function ProtectedRoute({ children, requirePaper = true, requireCourse = false }) {
   const location = useLocation();
+  const { lessonCode } = useParams();
   const user = JSON.parse(localStorage.getItem('fsa_user') || 'null');
 
   // Not logged in → login
@@ -23,7 +25,9 @@ export default function ProtectedRoute({ children, requirePaper = true, requireC
   // 4th Class never has an active_paper (no paper-switching concept — both 4A and 4B
   // are reachable at once via QuizOnlyLobbyPage), so the paper-picker requirement
   // doesn't apply to it. See client-v2/src/pages/QuizOnlyLobbyPage.jsx.
-  if (requirePaper && !user.active_paper && !isFourthClassCode(user.class_code)) return <Navigate to="/select-paper" replace />;
+  // A Fourth Class course lesson needs an enrollment, not a paper: the server checks it.
+  const courseLesson = isCourseLessonCode(lessonCode);
+  if (requirePaper && !courseLesson && !user.active_paper && !isFourthClassCode(user.class_code)) return <Navigate to="/select-paper" replace />;
 
   // No active subscription at all → nothing to pick a paper for, back to /lobby
   // (used only by /select-paper — reached both for first-time selection and for
