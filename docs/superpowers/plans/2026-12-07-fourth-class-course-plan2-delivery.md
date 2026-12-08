@@ -192,7 +192,7 @@
   - `no approved items → 503`.
   - `unit test uses form F01 then F02 in fixed order`: positions match `course_form_items` order on both attempts.
   - `fourth attempt after three fails → 409 exhausted`; after a grant, `open`.
-- [ ] **Step 2: Write failing tests** in `courseAdmin.test.js` with real cookie auth and `ADMIN_EMAILS` set in the test:
+- [ ] **Step 2: Write failing tests** in `courseAdmin.test.js` with real cookie auth and `process.env.ADMIN_EMAILS` set in the test (`requireAdminUser` fails closed when unset):
   - Non-admin → 403 on both admin routes.
   - Admin enrolls by email → 201.
   - Duplicate → 409.
