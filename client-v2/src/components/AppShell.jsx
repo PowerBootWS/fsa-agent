@@ -112,6 +112,11 @@ export default function AppShell({ children }) {
             📝 Past attempts
           </NavLink>
         )}
+        {accountInfo?.is_admin && (
+          <NavLink to="/instructor/finals" className={({ isActive }) => `as-nav-item${isActive ? ' as-nav-item--active' : ''}`}>
+            🧑‍🏫 Instructor
+          </NavLink>
+        )}
         <NavLink to="/jobs" className={({ isActive }) => `as-nav-item${isActive ? ' as-nav-item--active' : ''}`}>
           💼 Jobs
         </NavLink>

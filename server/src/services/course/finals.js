@@ -138,7 +138,7 @@ async function listSittings({ enrollment, all = false } = {}, { db = pool, now =
       ORDER BY x.sitting_date DESC, x.id DESC`);
   return rows.map(r => ({
     ...presentSitting(r, today),
-    courseCode: r.course_code, studentEmail: r.student_email, studentName: `${r.first_name || ''} ${r.last_name || ''}`.trim(),
+    enrollmentId: r.enrollment_id, courseCode: r.course_code, studentEmail: r.student_email, studentName: `${r.first_name || ''} ${r.last_name || ''}`.trim(),
     invigilatorEmail: r.inv_email, codeFailures: r.code_failures, attestation: r.attestation,
     scorePct: r.score_pct === null ? null : Number(r.score_pct), submittedAt: r.attempt_submitted_at,
     decisionNote: r.decision_note,

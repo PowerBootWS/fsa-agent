@@ -15,6 +15,7 @@ const { getObjectiveProgress, getLastExam, getChapterQuizScores } = require('../
 const DEACTIVATION_REQUIRES_CONFIRMATION =
   (process.env.DEACTIVATION_REQUIRES_CONFIRMATION || 'true').toLowerCase() !== 'false';
 const requireAuth = require('../middleware/requireAuth');
+const { isAdminEmail } = require('../middleware/requireAdminUser');
 const axios = require('axios');
 const { featuresFor } = require('../config/features');
 const { effectiveExamEngine, leveledPapers } = require('../config/leveledPapers');
@@ -917,6 +918,7 @@ router.get('/me', requireAuth, async (req, res) => {
       had_subscription: hist.had_subscription,
       has_billing_history: hist.has_stripe_sub,
       features: featuresFor(u.email),
+      is_admin: isAdminEmail(u.email),
       exam_engine: u.exam_engine || null,
       exam_engine_effective: effectiveExamEngine(u.active_paper, u.exam_engine),
       leveled_available: leveledPapers().has(u.active_paper),

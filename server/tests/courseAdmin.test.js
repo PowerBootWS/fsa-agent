@@ -84,6 +84,11 @@ describe('course admin routes', () => {
     expect((await get('/api/platform/me', cookies.plain)).body.courses).toEqual([]);
   });
 
+  it('/me returns is_admin true only for ADMIN_EMAILS', async () => {
+    expect((await get('/api/platform/me', cookies.admin)).body.is_admin).toBe(true);
+    expect((await get('/api/platform/me', cookies.plain)).body.is_admin).toBe(false);
+  });
+
   it('student starts, resumes and submits a chapter quiz', async () => {
     const s = await post('/api/course/C4A/attempts', cookies.student, { kind: 'chapter_quiz', chapterNum: 1 });
     expect(s.status).toBe(201);

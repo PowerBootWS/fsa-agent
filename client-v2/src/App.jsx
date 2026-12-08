@@ -33,6 +33,9 @@ import CourseTestPage from './pages/CourseTestPage';
 import CourseFinalPage from './pages/CourseFinalPage';
 import CourseFinalExamPage from './pages/CourseFinalExamPage';
 import InvigilatePage from './pages/InvigilatePage';
+import InstructorFormsPage from './pages/InstructorFormsPage';
+import InstructorFinalsPage from './pages/InstructorFinalsPage';
+import FormPrintPage from './pages/FormPrintPage';
 import ExplainedPage from './pages/ExplainedPage';
 import { LessonPlayer } from './LessonPlayer';
 import { ExamRouter } from './ExamRouter';
@@ -217,6 +220,19 @@ export default function App() {
             <CourseFinalExamPage />
           </ProtectedRoute>
         }
+      />
+      {/* Instructor screens (ADMIN_EMAILS; the API answers 403 to everyone else). */}
+      <Route
+        path="/instructor/forms"
+        element={<ProtectedRoute requirePaper={false}><AppShell><InstructorFormsPage /></AppShell></ProtectedRoute>}
+      />
+      <Route
+        path="/instructor/finals"
+        element={<ProtectedRoute requirePaper={false}><AppShell><InstructorFinalsPage /></AppShell></ProtectedRoute>}
+      />
+      <Route
+        path="/instructor/forms/:id/print"
+        element={<ProtectedRoute requirePaper={false}><FormPrintPage /></ProtectedRoute>}
       />
       {/* Invigilator attestation: public, the emailed token is the credential. */}
       <Route path="/invigilate/:token" element={<InvigilatePage />} />

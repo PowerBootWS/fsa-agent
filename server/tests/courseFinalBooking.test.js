@@ -208,7 +208,7 @@ describe('final booking routes', () => {
     expect(view.body.sittings[0]).toMatchObject({ status: 'booked', organization: 'Town Library' });
     expect(JSON.stringify(view.body)).not.toMatch(/code_hash|attest_token/);
     const admin = await get('/api/course/admin/finals', cookies.admin);
-    expect(admin.body.sittings.find(x => x.id === book.body.id)).toMatchObject({ studentEmail: 'course-fbk-ready@example.com' });
+    expect(admin.body.sittings.find(x => x.id === book.body.id)).toMatchObject({ studentEmail: 'course-fbk-ready@example.com', enrollmentId: E.id });
     expect((await post(`/api/course/C4A/final/sittings/${book.body.id}/cancel`, cookies.ready, {})).status).toBe(200);
   });
 });
