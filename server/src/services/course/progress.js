@@ -1,7 +1,7 @@
 // Fourth Class course progress and gating. computeProgress is pure; the rules
 // are the spec's (§3 gating, §5 assessments). A started attempt counts as used
 // even if never submitted; only submitted scores count toward a best.
-const { PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS } = require('../../config/fourthClassCourse');
+const { PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, CHAPTER_COUNT } = require('../../config/fourthClassCourse');
 
 const key = (kind, chapterNum, unitNum) => `${kind}:${chapterNum ?? ''}:${unitNum ?? ''}`;
 
@@ -83,4 +83,31 @@ function computeProgress({ units, chapterCount, attempts = [], grants = [], enro
   };
 }
 
-module.exports = { computeProgress };
+// Reads one enrollment's units, attempts and grants and applies computeProgress.
+async function loadProgress(enrollment, db, now = new Date()) {
+  const database = db || require('../database').pool;
+  const [units, attempts, grants] = await Promise.all([
+    database.query(
+      `SELECT unit_num, first_chapter, last_chapter FROM course_units WHERE course_code = $1`,
+      [enrollment.course_code]),
+    database.query(
+      `SELECT kind, chapter_num, unit_num, score_pct, submitted_at FROM course_attempts WHERE enrollment_id = $1`,
+      [enrollment.id]),
+    database.query(
+      `SELECT kind, chapter_num, unit_num, extra FROM course_attempt_grants WHERE enrollment_id = $1`,
+      [enrollment.id]),
+  ]);
+  return computeProgress({
+    units: units.rows.map(r => ({ unitNum: r.unit_num, firstChapter: r.first_chapter, lastChapter: r.last_chapter })),
+    chapterCount: CHAPTER_COUNT[enrollment.course_code],
+    attempts: attempts.rows.map(r => ({
+      kind: r.kind, chapterNum: r.chapter_num, unitNum: r.unit_num,
+      scorePct: r.submitted_at && r.score_pct !== null ? Number(r.score_pct) : null,
+    })),
+    grants: grants.rows.map(r => ({ kind: r.kind, chapterNum: r.chapter_num, unitNum: r.unit_num, extra: r.extra })),
+    enrollment: { status: enrollment.status, accessExpiresAt: enrollment.access_expires_at },
+    now,
+  });
+}
+
+module.exports = { computeProgress, loadProgress };
