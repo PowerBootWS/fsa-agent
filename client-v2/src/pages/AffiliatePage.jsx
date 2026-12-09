@@ -90,7 +90,7 @@ function DiscountCodes({ link, history, onGenerated }) {
       setResult({
         code: body.code,
         expiry,
-        message: `Here's 20% off your first month of Full Steam Ahead (2nd or 3rd Class Complete). Enter code ${body.code} in the "Add promotion code" box at checkout. It only works once and expires ${expiry}. Sign up here: ${link}`,
+        message: `Here's 20% off your first month of Full Steam Ahead on a monthly 2nd or 3rd Class Complete plan. Enter code ${body.code} in the "Add promotion code" box at checkout. It only works once, expires ${expiry}, and doesn't apply to the one-year plan (that's already half price). Sign up here: ${link}`,
       });
       track('feature_use', { action: 'affiliate_code_generated' });
       onGenerated();
@@ -106,7 +106,8 @@ function DiscountCodes({ link, history, onGenerated }) {
       <h2 className="hm-card-title">Discount Codes</h2>
       <p>For a lead who's close to signing up. Generate a code right before you send it.</p>
       <ul className="af-list">
-        <li>20% off their first month of 2nd Class or 3rd Class Complete</li>
+        <li>20% off their first month of a <strong>monthly</strong> 2nd Class or 3rd Class Complete plan</li>
+        <li>Not for the one-year plans. Those are already half the monthly price, so codes don't work on them</li>
         <li>One use, and it expires 48 hours after you generate it</li>
         <li>You earn your 20% on that first month too, on the discounted price they pay. Every payment after that pays 20% of the regular price</li>
         <li>If they use your code, the sale is credited to you, whichever link they clicked last</li>
