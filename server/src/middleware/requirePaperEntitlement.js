@@ -8,6 +8,7 @@ const { pool } = require('../services/database');
 const { PAPERS_BY_CLASS } = require('../config/papersForClass');
 const { courseOfCode } = require('../config/fourthClassCourse');
 const { checkCourseContent } = require('../services/course/access');
+const { isAdminEmail } = require('./requireAdminUser');
 
 const ALL_PAPERS = new Set(Object.values(PAPERS_BY_CLASS).flat());
 
@@ -42,7 +43,9 @@ function requirePaperEntitlement(getCode, { db, forTutor = false } = {}) {
       // Fourth Class course codes (C4A/C4B) follow the course's enrollment and
       // chapter gating, not subscriptions. services/course/access.js.
       if (courseOfCode(code)) {
-        const r = await checkCourseContent(req.user && req.user.id, code, { db: db || pool, forTutor });
+        const r = await checkCourseContent(req.user && req.user.id, code, {
+          db: db || pool, forTutor, instructor: isAdminEmail(req.user && req.user.email),
+        });
         return r.ok ? next() : res.status(r.status).json({ error: r.error });
       }
       const paper = await paperOf(code, db || pool);
