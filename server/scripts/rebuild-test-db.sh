@@ -29,5 +29,11 @@ $PG psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q \
 $PG psql -U postgres -d "$DST" -q -c "DROP SCHEMA public CASCADE"
 $PG psql -U postgres -d "$DST" -v ON_ERROR_STOP=1 -q < "$dump" >/dev/null
 
+# Reference rows that code depends on and that migrations seed (a schema-only
+# dump drops them): the Fourth Class course's unit-to-chapter map. Without it
+# every course gating test fails (found 2026-12-10, phase 4 Task 8).
+$PG pg_dump -U postgres -d "$SRC" --data-only --no-owner --no-privileges -t public.course_units \
+  | $PG psql -U postgres -d "$DST" -v ON_ERROR_STOP=1 -q >/dev/null
+
 tables=$($PG psql -U postgres -d "$DST" -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")
 echo "$DST rebuilt from $SRC schema: $tables tables/views"

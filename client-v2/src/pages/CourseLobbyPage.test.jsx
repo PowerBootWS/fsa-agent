@@ -61,4 +61,16 @@ describe('CourseLobbyPage', () => {
     expect(await screen.findByText(/Your access ended on/)).toBeTruthy();
     expect(screen.queryAllByRole('link', { name: /Chapter quiz|Unit test|Lessons/ })).toHaveLength(0);
   });
+
+  it('shows syllabus unit titles and textbook chapter titles when present', async () => {
+    const body = progress();
+    body.progress.units[0].title = 'Elementary Mechanics and Dynamics';
+    body.progress.chapters[0].title = 'Introduction to Basic Mechanics';
+    renderLobby(body);
+    expect(await screen.findByText('Unit 1: Elementary Mechanics and Dynamics')).toBeTruthy();
+    const [ch1, ch2] = screen.getAllByTestId('cl-chapter');
+    expect(within(ch1).getByText('Chapter 1: Introduction to Basic Mechanics')).toBeTruthy();
+    expect(within(ch2).getByText('Chapter 2')).toBeTruthy();
+    expect(screen.getByText('Unit 2')).toBeTruthy();
+  });
 });

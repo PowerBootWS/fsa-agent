@@ -114,7 +114,7 @@ const PENDING_SITTING = ['in_progress', 'submitted', 'locked', 'flagged'];
 async function loadProgress(enrollment, db, now = new Date()) {
   const database = db || require('../database').pool;
   const units = await database.query(
-    `SELECT unit_num, first_chapter, last_chapter FROM course_units WHERE course_code = $1`,
+    `SELECT unit_num, title, first_chapter, last_chapter FROM course_units WHERE course_code = $1`,
     [enrollment.course_code]);
   const attempts = await database.query(
     `SELECT a.kind, a.chapter_num, a.unit_num, a.score_pct, a.started_at, a.submitted_at, s.status AS sitting_status
@@ -133,7 +133,7 @@ async function loadProgress(enrollment, db, now = new Date()) {
   const today = albertaDate(now);
   const finalPending = sittings.rows.some(r =>
     PENDING_SITTING.includes(r.status) || (r.status === 'booked' && r.sitting_date >= today));
-  return computeProgress({
+  const progress = computeProgress({
     units: units.rows.map(r => ({ unitNum: r.unit_num, firstChapter: r.first_chapter, lastChapter: r.last_chapter })),
     chapterCount: CHAPTER_COUNT[enrollment.course_code],
     attempts: attempts.rows.map(r => {
@@ -150,6 +150,15 @@ async function loadProgress(enrollment, db, now = new Date()) {
     finalRewrites: rewrites.rows[0].n,
     finalPending,
   });
+  // Titles for the lobby: syllabus unit titles, and the textbook's chapter
+  // titles so students can follow along in their own books.
+  const unitTitles = new Map(units.rows.map(r => [r.unit_num, r.title]));
+  const chapterRows = await database.query(
+    'SELECT chapter_num, title FROM chapters WHERE course_id = $1', [enrollment.course_code]);
+  const chapterTitles = new Map(chapterRows.rows.map(r => [r.chapter_num, r.title]));
+  progress.units = progress.units.map(u => ({ ...u, title: unitTitles.get(u.num) || null }));
+  progress.chapters = progress.chapters.map(c => ({ ...c, title: chapterTitles.get(c.num) || null }));
+  return progress;
 }
 
 module.exports = { computeProgress, loadProgress };

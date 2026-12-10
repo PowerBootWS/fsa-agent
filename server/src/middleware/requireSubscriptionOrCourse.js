@@ -4,9 +4,14 @@
 // enrollment. It decides nothing per paper: every route behind it still runs
 // requirePaperEntitlement, which sends course codes to the course's own rules.
 const { hasActiveEnrollment } = require('../services/course/enrollments');
+const { isAdminEmail } = require('./requireAdminUser');
 
 module.exports = async function requireSubscriptionOrCourse(req, res, next) {
   if (req.user && req.user.subscription_id) return next();
+  // Instructors review course content before any student is enrolled. Every
+  // route behind this mount still runs requirePaperEntitlement, which admits an
+  // instructor to course codes (C4A/C4B) only, never to a subscription paper.
+  if (req.user && isAdminEmail(req.user.email)) return next();
   try {
     if (req.user && await hasActiveEnrollment(req.user.id)) return next();
   } catch (err) {

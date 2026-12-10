@@ -68,11 +68,11 @@ export default function CourseLobbyPage() {
         const chapters = progress.chapters.filter(c => c.unit === unit.num);
         return (
           <section key={unit.num} className="cl-unit" data-testid="cl-unit">
-            <h2 className="cl-unit-title">Unit {unit.num}</h2>
+            <h2 className="cl-unit-title">{unit.title ? `Unit ${unit.num}: ${unit.title}` : `Unit ${unit.num}`}</h2>
             <ul className="cl-chapters">
               {chapters.map(c => (
                 <li key={c.num} className="cl-chapter" data-testid="cl-chapter">
-                  <span className="cl-chapter-name">Chapter {c.num}</span>
+                  <span className="cl-chapter-name">{c.title ? `Chapter ${c.num}: ${c.title}` : `Chapter ${c.num}`}</span>
                   <Badge state={c.state} />
                   {c.bestPct !== null && <span className="cl-muted">Best {c.bestPct}%</span>}
                   <span className="cl-actions">

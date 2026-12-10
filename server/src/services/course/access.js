@@ -53,9 +53,18 @@ function isOpenAttempt(row, now = new Date()) {
   return !row.submitted_at && now < attemptDeadline(row);
 }
 
-async function checkCourseContent(userId, code, { db, now = new Date(), forTutor = false } = {}) {
+async function checkCourseContent(userId, code, { db, now = new Date(), forTutor = false, instructor = false } = {}) {
   const course = courseOfCode(code);
   if (course && await hasOpenFinal(userId, db, now)) return { ok: false, status: 423, error: FINAL_ON };
+  if (course && instructor) {
+    // Instructor preview: no enrollment and no gating, so content can be
+    // reviewed before quizzes exist. The tutor-off rule still holds.
+    if (forTutor) {
+      const rows = await unsubmittedAttempts(userId, db);
+      if (rows.some(r => isOpenAttempt(r, now))) return { ok: false, status: 423, error: TUTOR_OFF };
+    }
+    return { ok: true, status: 200, enrollment: null, preview: true };
+  }
   const enrollment = course && await getLiveEnrollment(userId, course, db);
   if (!enrollment || enrollment.status !== 'active' || !(now < new Date(enrollment.access_expires_at))) {
     return { ok: false, status: 403, error: NOT_ENROLLED };
