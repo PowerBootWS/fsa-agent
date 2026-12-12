@@ -73,4 +73,15 @@ describe('CourseLobbyPage', () => {
     expect(within(ch2).getByText('Chapter 2')).toBeTruthy();
     expect(screen.getByText('Unit 2')).toBeTruthy();
   });
+
+  it('a lesson-only chapter shows its lessons and no quiz', async () => {
+    const body = progress();
+    body.progress.chapters[13] = { num: 14, unit: 3, lessonOnly: true, state: 'lesson_only', bestPct: null, used: 0, left: 0 };
+    renderLobby(body);
+    await screen.findByText('Fourth Class Part A');
+    const ch14 = screen.getAllByTestId('cl-chapter')[13];
+    expect(within(ch14).getByText('Lesson only, no quiz')).toBeTruthy();
+    expect(within(ch14).getByRole('link', { name: /Lessons/ }).getAttribute('href')).toBe('/lesson/C4A-14-1');
+    expect(within(ch14).queryByRole('link', { name: /Chapter quiz/ })).toBeNull();
+  });
 });

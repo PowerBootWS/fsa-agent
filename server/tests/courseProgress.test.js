@@ -160,3 +160,31 @@ describe('computeProgress', () => {
     });
   });
 });
+
+describe('lesson-only chapters (no curriculum item: C4A ch 14)', () => {
+  const runLO = (attempts = []) => computeProgress({ units, chapterCount: 56, attempts, enrollment: LIVE, now: NOW, lessonOnly: [14] });
+  const throughUnit2 = [...range(1, 13).map(n => cq(n, 80)), ut(1, 80)];
+
+  it('pins C4A ch 14 as the only lesson-only chapter', () => {
+    expect(cfg.LESSON_ONLY_CHAPTERS).toEqual({ C4A: [14], C4B: [] });
+  });
+
+  it('is locked until the unit opens, then lesson_only with no quiz', () => {
+    expect(ch(runLO(throughUnit2), 14).state).toBe('locked');
+    const p = runLO([...throughUnit2, ut(2, 80)]);
+    expect(ch(p, 14)).toMatchObject({ state: 'lesson_only', bestPct: null, used: 0, left: 0 });
+  });
+
+  it('does not gate the next chapter, which still needs the previous unit test', () => {
+    expect(ch(runLO(throughUnit2), 15).state).toBe('locked');
+    expect(ch(runLO([...throughUnit2, ut(2, 80)]), 15).state).toBe('open');
+  });
+
+  it('is left out of the unit test unlock, the quiz average and completion', () => {
+    const all = [...range(1, 56).filter(n => n !== 14).map(n => cq(n, 100)), ...range(1, 12).map(n => ut(n, 100)), fin(100)];
+    const p = runLO(all);
+    expect(un(p, 3).test.state).toBe('passed');
+    expect(p.grade.chapterQuizPct).toBe(100);
+    expect(p.grade.complete).toBe(true);
+  });
+});

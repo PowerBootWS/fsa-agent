@@ -1,7 +1,7 @@
 // Fourth Class course progress and gating. computeProgress is pure; the rules
 // are the spec's (§3 gating, §5 assessments). A started attempt counts as used
 // even if never submitted; only submitted scores count toward a best.
-const { PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, CHAPTER_COUNT, FINAL_REWRITE_WAIT_DAYS, albertaDate } = require('../../config/fourthClassCourse');
+const { PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, CHAPTER_COUNT, LESSON_ONLY_CHAPTERS, FINAL_REWRITE_WAIT_DAYS, albertaDate } = require('../../config/fourthClassCourse');
 
 // Key on the one column each kind targets, so a row carrying an irrelevant
 // column (e.g. unit_num on a chapter quiz) still counts for its target.
@@ -11,7 +11,7 @@ function key(kind, chapterNum, unitNum) {
   return kind;
 }
 
-function computeProgress({ units, chapterCount, attempts = [], grants = [], enrollment, now = new Date(), finalRewrites = 0, finalPending = false }) {
+function computeProgress({ units, chapterCount, lessonOnly = [], attempts = [], grants = [], enrollment, now = new Date(), finalRewrites = 0, finalPending = false }) {
   const active = enrollment.status === 'active' && now < new Date(enrollment.accessExpiresAt);
 
   const tally = new Map(); // key -> { used, best }
@@ -52,13 +52,22 @@ function computeProgress({ units, chapterCount, attempts = [], grants = [], enro
   let prevChapterPassed = true;
   let prevUnitTestPassed = true;
   for (const u of sorted) {
+    // The unit's first quizzed chapter needs the previous unit test; a lesson-only
+    // chapter opens with it but neither gates nor counts toward anything.
+    let quizzedYet = false;
     for (let n = u.firstChapter; n <= u.lastChapter && n <= chapterCount; n++) {
-      const unlocked = prevChapterPassed && (n !== u.firstChapter || u.unitNum === 1 || prevUnitTestPassed);
+      const unlocked = prevChapterPassed && (quizzedYet || u.unitNum === 1 || prevUnitTestPassed);
+      if (lessonOnly.includes(n)) {
+        chapters.push({ num: n, unit: u.unitNum, lessonOnly: true,
+          state: active && unlocked ? 'lesson_only' : 'locked', bestPct: null, used: 0, left: 0 });
+        continue;
+      }
       const c = { num: n, unit: unitOf(n).unitNum, ...assess('chapter_quiz', n, null, unlocked) };
       chapters.push(c);
+      quizzedYet = true;
       prevChapterPassed = c.state === 'passed';
     }
-    const unitChapters = chapters.filter(c => c.unit === u.unitNum);
+    const unitChapters = chapters.filter(c => c.unit === u.unitNum && !c.lessonOnly);
     const test = assess('unit_test', null, u.unitNum, unitChapters.every(c => c.state === 'passed'));
     unitOut.push({ num: u.unitNum, test });
     prevUnitTestPassed = test.state === 'passed';
@@ -69,12 +78,13 @@ function computeProgress({ units, chapterCount, attempts = [], grants = [], enro
   const finalBest = finalTally.best;
 
   const mean = xs => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
-  const chapterQuizPct = mean(chapters.map(c => c.bestPct ?? 0));
+  const quizzed = chapters.filter(c => !c.lessonOnly);
+  const chapterQuizPct = mean(quizzed.map(c => c.bestPct ?? 0));
   const unitTestPct = mean(unitOut.map(u => u.test.bestPct ?? 0));
   const finalPct = finalBest ?? 0;
   const overallPct = Math.round(
     (WEIGHTS.chapter_quiz * chapterQuizPct + WEIGHTS.unit_test * unitTestPct + WEIGHTS.final * finalPct) * 10) / 10;
-  const complete = chapters.every(c => c.state === 'passed') && allUnitsPassed
+  const complete = quizzed.every(c => c.state === 'passed') && allUnitsPassed
     && finalPct >= PASS_PCT && overallPct >= PASS_PCT;
 
   // Final (spec §5): one attempt plus rewrites, each rewrite at least 21 days
@@ -136,6 +146,7 @@ async function loadProgress(enrollment, db, now = new Date()) {
   const progress = computeProgress({
     units: units.rows.map(r => ({ unitNum: r.unit_num, firstChapter: r.first_chapter, lastChapter: r.last_chapter })),
     chapterCount: CHAPTER_COUNT[enrollment.course_code],
+    lessonOnly: LESSON_ONLY_CHAPTERS[enrollment.course_code] || [],
     attempts: attempts.rows.map(r => {
       const scored = r.submitted_at && r.score_pct !== null && (r.kind !== 'final' || r.sitting_status === 'accepted');
       return {

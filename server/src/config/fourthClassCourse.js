@@ -3,6 +3,10 @@
 // Separate product from the $99 4th Class exam prep (fourth_a / fourth_b, papers 4A / 4B).
 const COURSE_CODES = ['C4A', 'C4B'];
 const CHAPTER_COUNT = { C4A: 56, C4B: 55 };
+// Textbook chapters with no item in the ABSA curriculum: taught as lessons, with
+// no chapter quiz, no unit test questions and no part in gating or the grade.
+// C4A 14 "Introduction to Power Engineering" (Russ, 2026-12-11).
+const LESSON_ONLY_CHAPTERS = { C4A: [14], C4B: [] };
 const COURSE_NAMES = { C4A: 'Fourth Class Part A', C4B: 'Fourth Class Part B' };
 const PASS_PCT = 65;
 const ATTEMPTS_PER_ASSESSMENT = 3;
@@ -29,4 +33,4 @@ function albertaDate(now = new Date()) {
   return new Date(new Date(now).getTime() - 6 * 3600e3).toISOString().slice(0, 10);
 }
 
-module.exports = { COURSE_NAMES, albertaDate, FINAL_REWRITE_WAIT_DAYS, FINAL_DEFAULT_MINUTES, courseOfCode, COURSE_CODES, CHAPTER_COUNT, PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, ACCESS_MONTHS, isCourseCode };
+module.exports = { LESSON_ONLY_CHAPTERS, COURSE_NAMES, albertaDate, FINAL_REWRITE_WAIT_DAYS, FINAL_DEFAULT_MINUTES, courseOfCode, COURSE_CODES, CHAPTER_COUNT, PASS_PCT, ATTEMPTS_PER_ASSESSMENT, WEIGHTS, ACCESS_MONTHS, isCourseCode };

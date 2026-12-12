@@ -17,6 +17,7 @@
 .cl-badge--open { background: #1F3A5F; color: #A5D8FF; }
 .cl-badge--passed { background: #1F3D2A; color: #8CE99A; }
 .cl-badge--exhausted { background: #4A1F1F; color: #FFA8A8; }
+.cl-badge--lesson_only { background: #2B2F36; color: #CED4DA; }
 .cl-link { color: #A5D8FF; }
 .cl-btn { background: #E8720C; color: #0D1117; font-weight: 600; padding: 6px 12px; border-radius: 6px; text-decoration: none; }
 .cl-muted { color: #8B93A1; font-size: 13px; }

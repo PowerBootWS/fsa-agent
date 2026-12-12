@@ -134,3 +134,43 @@ describe('requirePaperEntitlement delegates course codes', () => {
     expect((await request(app).get('/x/C4A-2-1')).status).toBe(200);
   });
 });
+
+describe('lesson-only chapter (C4A 14)', () => {
+  const P2 = 'course-acc-lo-%@example.com';
+  let uid;
+  let eid;
+  beforeAll(async () => {
+    await deleteFixtureUsersByEmailLike(pool, P2);
+    uid = (await pool.query(
+      `INSERT INTO platform_users (email, first_name, last_name) VALUES ('course-acc-lo-a@example.com','T','T') RETURNING id`)).rows[0].id;
+    eid = (await pool.query(
+      `INSERT INTO course_enrollments (user_id, course_code, status, intake_date, access_expires_at)
+       VALUES ($1,'C4A','active','2026-12-01', now() + interval '6 months') RETURNING id`, [uid])).rows[0].id;
+    for (let n = 1; n <= 13; n++) {
+      await pool.query(`INSERT INTO course_attempts (enrollment_id, kind, chapter_num, attempt_no, submitted_at, score_pct)
+        VALUES ($1,'chapter_quiz',$2,1, now() - interval '2 days', 80)`, [eid, n]);
+    }
+    for (const u of [1, 2]) {
+      await pool.query(`INSERT INTO course_attempts (enrollment_id, kind, unit_num, attempt_no, submitted_at, score_pct)
+        VALUES ($1,'unit_test',$2,1, now() - interval '2 days', 80)`, [eid, u]);
+    }
+  });
+  afterAll(async () => {
+    await pool.query('DELETE FROM course_attempts WHERE enrollment_id = $1', [eid]);
+    await pool.query('DELETE FROM course_enrollments WHERE id = $1', [eid]);
+    await deleteFixtureUsersByEmailLike(pool, P2);
+  });
+
+  it('opens once Unit 3 opens, and the next chapter opens without a chapter 14 quiz', async () => {
+    expect((await checkCourseContent(uid, 'C4A-14-1', { db: pool, now: NOW })).ok).toBe(true);
+    expect((await checkCourseContent(uid, 'C4A-15-1', { db: pool, now: NOW })).ok).toBe(true);
+    expect((await checkCourseContent(uid, 'C4A-16-1', { db: pool, now: NOW })).status).toBe(403);
+  });
+
+  it('has no chapter quiz to start', async () => {
+    const { startAttempt } = require('../src/services/course/attempts');
+    const enr = (await pool.query('SELECT * FROM course_enrollments WHERE id = $1', [eid])).rows[0];
+    await expect(startAttempt(enr, { kind: 'chapter_quiz', chapterNum: 14 }, { db: pool, now: NOW }))
+      .rejects.toMatchObject({ status: 409 });
+  });
+});

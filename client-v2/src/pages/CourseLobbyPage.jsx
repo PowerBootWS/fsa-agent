@@ -13,6 +13,7 @@ const STATE_LABEL = {
   passed: 'Passed',
   locked: 'Locked',
   exhausted: 'Attempts used up: contact your instructor',
+  lesson_only: 'Lesson only, no quiz',
 };
 
 // Access ends at 00:00 Alberta time, stored as 06:00 UTC on that date.
