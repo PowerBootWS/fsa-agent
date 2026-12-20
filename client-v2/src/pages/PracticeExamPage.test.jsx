@@ -55,3 +55,25 @@ describe('PracticeExamPage back button', () => {
     await waitFor(() => expect(asked()).toContain('2B1-R12'));
   });
 });
+
+describe('PracticeExamPage exam config', () => {
+  const firstBody = async () => {
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    return JSON.parse(globalThis.fetch.mock.calls[0][1].body);
+  };
+
+  it('sends the mode from the address', async () => {
+    renderAt('/practice-exam?paper=2B1&count=25&timed=true&mode=challenge');
+    expect((await firstBody()).examConfig).toEqual({ count: 25, timed: true, mode: 'challenge' });
+  });
+
+  it('defaults to guided', async () => {
+    renderAt('/practice-exam?paper=2B1&count=50&timed=false');
+    expect((await firstBody()).examConfig).toEqual({ count: 50, timed: false, mode: 'guided' });
+  });
+
+  it('drops an unknown mode to guided', async () => {
+    renderAt('/practice-exam?paper=2B1&count=50&timed=false&mode=max');
+    expect((await firstBody()).examConfig).toEqual({ count: 50, timed: false, mode: 'guided' });
+  });
+});

@@ -198,6 +198,24 @@ describe('Phase D on the history pages', () => {
     expect(globalThis.fetch.mock.calls.some(([u]) => u === '/api/attempts/weak-chapters?course=2A1')).toBe(true);
   });
 
+  it('tags Exam-Level and Challenge sittings on the list and the attempt header', async () => {
+    const tagged = [
+      { ...attempts[1], id: '20', exam_mode: 'challenge', review_available: true, source: 'live' },
+      { ...attempts[1], id: '21', exam_mode: 'exam', review_available: true, source: 'live' },
+      { ...attempts[1], id: '22', exam_mode: 'guided', review_available: true, source: 'live' },
+    ];
+    globalThis.fetch = vi.fn().mockResolvedValue(respond({ attempts: tagged }));
+    const { unmount } = renderAt('/attempts');
+    expect(await screen.findByText('Challenge')).toHaveClass('at-tag');
+    expect(screen.getByText('Exam-Level')).toHaveClass('at-tag');
+    expect(screen.getAllByText('Practice exam')).toHaveLength(3);      // guided gets no tag
+    expect(document.querySelectorAll('.at-tag')).toHaveLength(2);
+    unmount();
+    globalThis.fetch = vi.fn().mockResolvedValue(respond({ attempt: tagged[0], review_available: true, questions: [] }));
+    renderAt('/attempts/20');
+    expect(await screen.findByText('Challenge')).toHaveClass('at-tag');
+  });
+
   it('labels retry attempts', async () => {
     const retry = { ...attempts[0], id: '20', kind: 'retry_wrong', chapter_id: null, chapter_title: null };
     globalThis.fetch = vi.fn().mockResolvedValue(respond({ attempts: [retry] }));

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useInstall } from '../hooks/useInstall';
 import './LobbyPage.css';
-import ExamLengthPicker from '../components/ExamLengthPicker';
+import ExamLengthPicker, { lengthsFor } from '../components/ExamLengthPicker';
+import ExamModePicker from '../components/ExamModePicker';
 
 // Maps paper codes to human-readable names
 const PAPER_NAMES = {
@@ -42,6 +43,7 @@ export default function LobbyPage() {
   const [error, setError] = useState(null);
   const [examCount, setExamCount] = useState(50);
   const [timedMode, setTimedMode] = useState(false);
+  const [examMode, setExamMode] = useState('guided');
 
   // PWA install affordance (one-tap on Android, instructions on iOS).
   const { canPrompt, isIOS, isStandalone, promptInstall } = useInstall();
@@ -144,9 +146,20 @@ export default function LobbyPage() {
     navigate(`/practice-exam?paper=${encodeURIComponent(data.paper)}&quiz=${encodeURIComponent(chapterId)}`);
   }
 
+  const leveledEngine = account?.exam_engine_effective === 'leveled';
+  // Modes exist on the leveled engine only; anything else always starts a guided exam.
+  const mode = leveledEngine ? examMode : 'guided';
+
+  function handleModeChange(m) {
+    setExamMode(m);
+    const lengths = lengthsFor(m);
+    if (!lengths.includes(examCount)) setExamCount(lengths[0]);
+  }
+
   function handleStartExam() {
     if (!data) return;
-    navigate(`/practice-exam?paper=${data.paper}&count=${examCount}&timed=${timedMode}`);
+    const count = lengthsFor(mode).includes(examCount) ? examCount : lengthsFor(mode)[0];
+    navigate(`/practice-exam?paper=${data.paper}&count=${count}&timed=${timedMode}&mode=${mode}`);
   }
 
   if (loading) {
@@ -363,6 +376,13 @@ export default function LobbyPage() {
           <div className="lb-tile">
             <h3 className="lb-tile-title">Practice Exam</h3>
 
+            {leveledEngine && (
+              <div className="lb-count-section">
+                <div className="lb-count-section-label">Exam style</div>
+                <ExamModePicker value={examMode} onChange={handleModeChange} />
+              </div>
+            )}
+
             {/* Question count selector */}
             <div className="lb-count-section">
               <div className="lb-count-section-label">
@@ -371,7 +391,8 @@ export default function LobbyPage() {
               <ExamLengthPicker
                 value={examCount}
                 onChange={setExamCount}
-                leveled={account?.exam_engine_effective === 'leveled'}
+                leveled={leveledEngine}
+                mode={mode}
               />
             </div>
 

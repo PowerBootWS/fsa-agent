@@ -27,12 +27,12 @@ function mockServer(responses) {
   });
 }
 
-function View() {
+function View({ config = { count: 50, timed: true } }) {
   const [chatState, setChatState] = useState({ messages: [], displayContent: null, examProgress: null });
   return (
     <MemoryRouter>
       <QuizExamView lessonId="2B1" user="s@example.com" mode="practice_exam" chatState={chatState}
-        setChatState={setChatState} examConfig={{ count: 50, timed: true }} />
+        setChatState={setChatState} examConfig={config} />
     </MemoryRouter>
   );
 }
@@ -45,11 +45,24 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('timed leveled exam', () => {
-  it('explains the time limit and the extra time for Max questions', async () => {
-    mockServer([question(1, { limit_s: 9000, max_count: 30, elapsed_s: null })]);
+  it('explains the time limit for a guided exam without mentioning Max', async () => {
+    mockServer([question(1, { limit_s: 5400, max_count: 0, elapsed_s: null })]);
     render(<View />);
-    expect(await screen.findByText(/Your time limit is 2 h 30 min/)).toBeInTheDocument();
-    expect(screen.getByText(/30 Max-level questions/)).toBeInTheDocument();
+    expect(await screen.findByText(/Your time limit is 1 h 30 min/)).toBeInTheDocument();
+    expect(screen.getByText(/1.5 to 2 minutes, depending on its level/)).toBeInTheDocument();
+    expect(screen.queryByText(/Max/)).not.toBeInTheDocument();
+  });
+
+  it('explains 2 minutes a question for an Exam-Level exam', async () => {
+    mockServer([question(1, { limit_s: 6000, max_count: 0, elapsed_s: null })]);
+    render(<View config={{ count: 50, timed: true, mode: 'exam' }} />);
+    expect(await screen.findByText(/Each question gets 2 minutes/)).toBeInTheDocument();
+  });
+
+  it('explains 4 minutes a question for a Challenge', async () => {
+    mockServer([question(1, { limit_s: 6000, max_count: 25, elapsed_s: null })]);
+    render(<View config={{ count: 25, timed: true, mode: 'challenge' }} />);
+    expect(await screen.findByText(/Challenge questions take more steps, so each gets 4 minutes/)).toBeInTheDocument();
   });
 
   it('pauses: hides the question, stops the clock, and sends the time without the pause', async () => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { getJson } from '../utils/api';
-import { attemptTitle, attemptDate, attemptScore, emptyMessage, NO_REVIEW } from './attemptFormat';
+import { attemptTitle, attemptModeTag, attemptDate, attemptScore, emptyMessage, NO_REVIEW } from './attemptFormat';
 
 function WeakChapters({ paper }) {
   const [data, setData] = useState(null);
@@ -46,7 +46,10 @@ function RowBody({ a }) {
   return (
     <>
       <div className="at-row-main">
-        <span className="at-row-title">{attemptTitle(a)}</span>
+        <span className="at-row-title">
+          {attemptTitle(a)}
+          {attemptModeTag(a) && <span className="at-tag">{attemptModeTag(a)}</span>}
+        </span>
         <span className="at-row-meta">
           {a.course_id}
           {a.chapter_title ? ` · ${a.chapter_title}` : ''}

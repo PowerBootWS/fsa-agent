@@ -1,11 +1,17 @@
-// Practice exam length: 50 or 100 questions (25 removed with the leveled exams, 2026-11-22).
-export const EXAM_LENGTHS = [50, 100];
+// Practice exam length per mode (2026-12-20): Guided and Exam-Level 50 or 100 questions,
+// Challenge 25 or 50. The server accepts the same pairs (server/src/services/examConfig.js).
+const LENGTHS = { guided: [50, 100], exam: [50, 100], challenge: [25, 50] };
+export const EXAM_LENGTHS = LENGTHS.guided;
 
-export default function ExamLengthPicker({ value, onChange, leveled = false }) {
+export function lengthsFor(mode) {
+  return LENGTHS[mode] || LENGTHS.guided;
+}
+
+export default function ExamLengthPicker({ value, onChange, leveled = false, mode = 'guided' }) {
   return (
     <>
       <div className="lb-count-group">
-        {EXAM_LENGTHS.map(n => (
+        {lengthsFor(mode).map(n => (
           <button
             key={n}
             type="button"
@@ -17,7 +23,11 @@ export default function ExamLengthPicker({ value, onChange, leveled = false }) {
         ))}
       </div>
       {leveled && (
-        <p className="lb-count-note">Follows the typical real-exam mix. Difficulty adapts to your level in each topic.</p>
+        <p className="lb-count-note">
+          {mode === 'guided'
+            ? 'Follows the typical real-exam mix. Difficulty adapts to your level in each topic.'
+            : 'Follows the typical real-exam mix.'}
+        </p>
       )}
     </>
   );
