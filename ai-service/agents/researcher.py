@@ -845,7 +845,7 @@ class Researcher:
             print(f'Researcher.record_response error (non-fatal): {e}')
 
     def start_attempt(self, user_email, course_id, kind, question_count=None,
-                      chapter_id=None, parent_attempt_id=None):
+                      chapter_id=None, parent_attempt_id=None, exam_mode=None):
         """
         Open an assessment_attempts row for one sitting (practice exam or
         chapter quiz) and return its id, or None on any error. Non-fatal: a
@@ -857,11 +857,11 @@ class Researcher:
             cursor.execute(
                 """
                 INSERT INTO assessment_attempts
-                    (user_email, course_id, chapter_id, kind, question_count, parent_attempt_id)
-                VALUES (%s, %s, %s, %s, %s, %s)
+                    (user_email, course_id, chapter_id, kind, question_count, parent_attempt_id, exam_mode)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
-                (user_email, course_id, chapter_id, kind, question_count, parent_attempt_id)
+                (user_email, course_id, chapter_id, kind, question_count, parent_attempt_id, exam_mode)
             )
             attempt_id = cursor.fetchone()['id']
             conn.commit()

@@ -242,6 +242,7 @@ class Orchestrator:
                 'exam_question_count': (exam_config or {}).get('count', PRACTICE_EXAM_QUESTION_COUNT),
                 'exam_timed': (exam_config or {}).get('timed', False),
                 'exam_lead_magnet': (exam_config or {}).get('lead_magnet', False),
+                'exam_mode': (exam_config or {}).get('mode', 'guided'),
             }
 
             if mode == 'lesson':
@@ -292,6 +293,7 @@ class Orchestrator:
                 state['exam_question_count'] = exam_config.get('count', PRACTICE_EXAM_QUESTION_COUNT)
                 state['exam_timed'] = exam_config.get('timed', False)
                 state['exam_lead_magnet'] = exam_config.get('lead_magnet', False)
+                state['exam_mode'] = exam_config.get('mode', 'guided')
             return self._process_practice_exam(
                 state, user, lesson_id, message, researcher, display, tutor, lesson_context, progress,
                 elapsed_seconds=elapsed_seconds,
@@ -1475,9 +1477,9 @@ class Orchestrator:
 
         if idx == 0 and leveled:
             intro = (
-                f"Welcome to your {course_id} Practice Exam, {first_name}! "
+                f"Welcome to your {course_id} {self._mode_title(state)}, {first_name}! "
                 f"You'll get **{total} questions** following the typical real-exam topic mix, "
-                f"each topic at your current level. Just select your answer for each one — "
+                f"{self._mode_blurb(state)}. Just select your answer for each one — "
                 f"your results by topic come at the end. Let's begin."
             )
         elif idx == 0:
@@ -2032,23 +2034,38 @@ class Orchestrator:
 
     def _select_exam_questions(self, state, user, course_id, researcher):
         """(questions, adaptive chapter weights or None). Decides the sitting's engine:
-        leveled when the paper is in LEVELED_PAPERS and the student hasn't opted out."""
+        leveled when the paper is in LEVELED_PAPERS and the student hasn't opted out.
+        Mode (leveled only): guided (falls back to adaptive on any failure), exam or challenge
+        (a failure returns no questions, so the student gets an error, never a different exam)."""
         count = state.get('exam_question_count', PRACTICE_EXAM_QUESTION_COUNT)
         lead = bool(state.get('exam_lead_magnet'))
+        mode = state.get('exam_mode') or 'guided'
+        if lead or mode not in ('guided', 'exam', 'challenge'):
+            mode = 'guided'
         engine, store = 'adaptive', None
-        if count in (50, 100):
+        if count in (25, 50, 100):
             try:
                 store = self.leveled_store_factory(researcher)
                 engine = store.engine_for(user, course_id, lead)
             except Exception as e:  # never block an exam on the new engine
                 print(f'[leveled] engine check failed, using adaptive: {e}', flush=True)
                 engine = 'adaptive'
+                if mode != 'guided':
+                    return [], None
+        if engine != 'leveled':
+            # Modes are a leveled-engine feature; the adaptive exam has no 25-question form.
+            mode = 'guided'
+            count = 50 if count == 25 else count
+        state['exam_mode'] = mode
         if engine == 'leveled':
             try:
-                qs, meta = leveled_session.start(store, user, course_id, count, lead)
+                qs, meta = leveled_session.start(store, user, course_id, count, lead, mode)
             except Exception as e:  # never block an exam on the new engine
-                print(f'[leveled] start failed for {course_id}, using adaptive: {e}', flush=True)
+                print(f'[leveled] start failed for {course_id} ({mode}): {e}', flush=True)
                 qs = []
+            if not qs and mode != 'guided':
+                print(f'[leveled] no {mode} sitting for {course_id}; not falling back', flush=True)
+                return [], None
             if qs:
                 state['exam_engine'] = 'leveled'
                 state['leveled'] = meta
@@ -2064,6 +2081,17 @@ class Orchestrator:
             weights=weights if weights else None,
         )
         return qs, weights
+
+    @staticmethod
+    def _mode_title(state):
+        return {'exam': 'Exam-Level Practice Exam', 'challenge': 'Challenge'}.get(state.get('exam_mode'),
+                                                                                  'Practice Exam')
+
+    @staticmethod
+    def _mode_blurb(state):
+        return {'exam': 'every question at real-exam level',
+                'challenge': 'every question at Max level, harder than the real exam'}.get(
+            state.get('exam_mode'), 'each topic at your current level')
 
     def _time_up_after_done(self, state):
         """The results again for a time-up that arrives after the sitting ended, or a no-op
@@ -2110,7 +2138,8 @@ class Orchestrator:
         lead = bool(state.get('exam_lead_magnet'))
         if not state.get('exam_attempt_id'):
             state['exam_attempt_id'] = researcher.start_attempt(
-                user, course_id, 'practice_exam', question_count=len(questions))
+                user, course_id, 'practice_exam', question_count=len(questions),
+                exam_mode=state.get('exam_mode') or 'guided')
         leveled = leveled_session.finish(
             self.leveled_store_factory(researcher), user, course_id, state['leveled'], questions, results,
             state.get('leveled_status', 'completed'), state.get('exam_attempt_id'), lead)
@@ -2310,7 +2339,7 @@ class Orchestrator:
                 )
 
         if state.get('exam_engine') == 'leveled':
-            weak_text = 'same typical real-exam topic mix, each topic at your current level — '
+            weak_text = f'same typical real-exam topic mix, {self._mode_blurb(state)} — '
         intro = (
             f"Here we go, {first_name}! Fresh {course_id} practice exam — "
             f"{weak_text}"
@@ -2471,6 +2500,8 @@ class Orchestrator:
             state['exam_attempt_id'] = researcher.start_attempt(
                 user, course_id, 'practice_exam',
                 question_count=len(state['exam_questions']),
+                **({'exam_mode': state.get('exam_mode') or 'guided'}
+                   if state.get('exam_engine') == 'leveled' else {}),
             )
         researcher.record_response(
             user_email=user,

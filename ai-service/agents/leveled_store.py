@@ -73,14 +73,18 @@ class LeveledStore:
 
     # --- selection --------------------------------------------------------------------------
 
-    def recent_ids(self, email: str, paper: str, sittings: int = 3) -> set:
-        rows = self._q("""SELECT question_ids FROM leveled_exam_sittings WHERE user_email = %s AND paper_code = %s
-                          ORDER BY started_at DESC, id DESC LIMIT %s""", (email, paper, sittings))
-        return {i for r in rows for i in (r['question_ids'] or [])}
+    def last_served(self, email: str, paper: str) -> dict:
+        """{question id: epoch seconds it was last served to this student}, across every mode."""
+        rows = self._q("""SELECT q AS id, extract(epoch FROM max(s.started_at))::float8 AS at
+                            FROM leveled_exam_sittings s, unnest(s.question_ids) AS q
+                           WHERE s.user_email = %s AND s.paper_code = %s
+                           GROUP BY q""", (email, paper))
+        return {r['id']: r['at'] for r in rows}
 
-    def pick(self, paper: str, group: dict, level: int, n: int, avoid: set, taken: set) -> tuple:
+    def pick(self, paper: str, group: dict, level: int, n: int, served: dict, taken: set) -> tuple:
         """n questions for one topic: its level first, then level-1, level+1, then any level;
-        within each, questions not in avoid before the rest. Never returns ids in taken."""
+        within each, never-served questions first, then the least recently served (served =
+        {id: when last served}). Never returns ids in taken."""
         rows = self._q(
             f"""SELECT id, question_text, options, correct_answer, explanation, difficulty, topic, question_type,
                        chapter_id, course_id, lesson_code, exam_level
@@ -90,7 +94,8 @@ class LeveledStore:
 
         def rank(r):
             lv = r['exam_level']
-            return (tiers.index(lv) if lv in tiers else 3, r['id'] in avoid, random.random())
+            at = served.get(r['id'])
+            return (tiers.index(lv) if lv in tiers else 3, at is not None, at or 0, random.random())
 
         chosen = sorted((dict(r) for r in rows if r['id'] not in taken), key=rank)[:n]
         notes = []
@@ -114,15 +119,15 @@ class LeveledStore:
 
     def last_topics(self, email: str, paper: str):
         row = self._q("""SELECT topics FROM leveled_exam_sittings WHERE user_email = %s AND paper_code = %s
-                           AND status IN ('completed', 'timed_out') AND NOT lead_magnet
+                           AND status IN ('completed', 'timed_out') AND NOT lead_magnet AND mode = 'guided'
                          ORDER BY completed_at DESC, id DESC LIMIT 1""", (email, paper), one=True)
         return row['topics'] if row else None
 
-    def start_sitting(self, email, paper, length, lead_magnet, round_up_first, question_ids) -> int:
+    def start_sitting(self, email, paper, length, lead_magnet, round_up_first, question_ids, mode='guided') -> int:
         row = self._q("""INSERT INTO leveled_exam_sittings (user_email, paper_code, length, lead_magnet,
-                                                            round_up_first, question_ids)
-                         VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
-                      (email, paper, length, bool(lead_magnet), bool(round_up_first), list(question_ids)),
+                                                            round_up_first, question_ids, mode)
+                         VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                      (email, paper, length, bool(lead_magnet), bool(round_up_first), list(question_ids), mode),
                       one=True, write=True)
         return row['id']
 

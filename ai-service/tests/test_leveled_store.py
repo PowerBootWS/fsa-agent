@@ -86,40 +86,40 @@ def test_topic_groups_in_order_with_chapters(store, bank):
 
 
 def test_pick_prefers_level_then_lower(store, bank):
-    qs, log = store.pick(P, _group(store, 'a'), 2, 4, set(), set())
+    qs, log = store.pick(P, _group(store, 'a'), 2, 4, {}, set())
     assert len(qs) == 4 and {q['exam_level'] for q in qs} == {2} and log == []
     assert all(q['topic_key'] == 'a' and q['chapter_id'] == 'ZZ9-1' for q in qs)
     assert {'id', 'question_text', 'options', 'correct_answer', 'explanation', 'topic', 'lesson_code'} <= set(qs[0])
 
 
 def test_pick_falls_back_down_then_up(store, bank):
-    qs, log = store.pick(P, _group(store, 'a'), 3, 4, set(), set())
+    qs, log = store.pick(P, _group(store, 'a'), 3, 4, {}, set())
     levels = sorted(q['exam_level'] for q in qs)
     assert levels == [2, 2, 2, 3]
     assert log and 'a' in log[0] and 'level 2' in log[0]
-    qs, _ = store.pick(P, _group(store, 'a'), 1, 4, set(), set())
+    qs, _ = store.pick(P, _group(store, 'a'), 1, 4, {}, set())
     assert sorted(q['exam_level'] for q in qs) == [1, 1, 2, 2]     # both level-1 rows (incl. leveled-only), then up
 
 
 def test_fallback_any_level_keeps_slot_count(store, bank):
-    qs, log = store.pick(P, _group(store, 'b'), 2, 1, set(), set())
+    qs, log = store.pick(P, _group(store, 'b'), 2, 1, {}, set())
     assert [q['id'] for q in qs] == [bank['b4_0']] and log
 
 
 def test_pick_never_serves_unleveled_retired_or_taken(store, bank):
     taken = {bank['a2_0']}
-    qs, _ = store.pick(P, _group(store, 'a'), 3, 20, set(), taken)
+    qs, _ = store.pick(P, _group(store, 'a'), 3, 20, {}, taken)
     got = {q['id'] for q in qs}
     assert bank['a_retired'] not in got and bank['a_unleveled'] not in got and bank['a2_0'] not in got
     assert len(got) == 8
 
 
-def test_pick_prefers_unseen(store, bank):
-    avoid = {bank[f'a2_{i}'] for i in range(5)}
-    qs, _ = store.pick(P, _group(store, 'a'), 2, 1, avoid, set())
+def test_pick_least_recently_served_first(store, bank):
+    served = {bank[f'a2_{i}']: float(i) for i in range(5)}     # a2_0 oldest ... a2_4 newest; a2_5 never
+    qs, _ = store.pick(P, _group(store, 'a'), 2, 1, served, set())
     assert [q['id'] for q in qs] == [bank['a2_5']]
-    qs, _ = store.pick(P, _group(store, 'a'), 2, 3, avoid, set())
-    assert len(qs) == 3 and all(q['exam_level'] == 2 for q in qs)  # seen ones fill before changing level
+    qs, _ = store.pick(P, _group(store, 'a'), 2, 3, served, set())
+    assert [q['id'] for q in qs] == [bank['a2_5'], bank['a2_0'], bank['a2_1']]  # never, then oldest, same level
 
 
 def test_levels_default_two_and_save_roundtrip(store, bank):
@@ -134,7 +134,7 @@ def test_sitting_start_finish_and_round_parity(store, bank):
     assert store.last_topics(EMAIL, P) is None
     sid = store.start_sitting(EMAIL, P, 50, False, True, [bank['a2_0'], bank['b4_0']])
     assert store.next_round_up_first(EMAIL, P) is False
-    assert store.recent_ids(EMAIL, P) == {bank['a2_0'], bank['b4_0']}
+    assert set(store.last_served(EMAIL, P)) == {bank['a2_0'], bank['b4_0']}
     assert store.last_topics(EMAIL, P) is None        # in progress doesn't count
     topics = {'a': {'level': 2, 'correct': 1, 'total': 1}}
     store.finish_sitting(sid, 'completed', None, topics, {'a': [2, 3]}, 71.5, 'solid')
@@ -145,4 +145,28 @@ def test_finish_is_once_only(store, bank):
     sid = store.start_sitting(EMAIL, P, 100, False, False, [])
     store.finish_sitting(sid, 'completed', None, {'a': {'level': 2, 'correct': 1, 'total': 1}}, {}, 80, 'solid')
     store.finish_sitting(sid, 'timed_out', None, {}, {}, 0, 'fail')
+    assert store.last_topics(EMAIL, P) == {'a': {'level': 2, 'correct': 1, 'total': 1}}
+
+
+def test_last_served_spans_modes_and_keeps_the_latest(store, bank):
+    s1 = store.start_sitting(EMAIL, P, 25, False, True, [bank['a2_0'], bank['a2_1']], mode='challenge')
+    s2 = store.start_sitting(EMAIL, P, 50, False, False, [bank['a2_1']], mode='exam')
+    conn = store.researcher._get_connection()
+    conn.autocommit = True
+    cur = conn.cursor()
+    cur.execute("UPDATE leveled_exam_sittings SET started_at = now() - interval '2 days' WHERE id = %s", (s1,))
+    cur.execute("SELECT mode, length FROM leveled_exam_sittings WHERE id = ANY(%s) ORDER BY id", ([s1, s2],))
+    assert [tuple(r.values()) for r in cur.fetchall()] == [('challenge', 25), ('exam', 50)]
+    conn.close()
+    seen = store.last_served(EMAIL, P)
+    assert set(seen) == {bank['a2_0'], bank['a2_1']}
+    assert seen[bank['a2_1']] > seen[bank['a2_0']]
+
+
+def test_last_topics_reads_guided_sittings_only(store, bank):
+    g = store.start_sitting(EMAIL, P, 50, False, True, [])
+    store.finish_sitting(g, 'completed', None, {'a': {'level': 2, 'correct': 1, 'total': 1}}, {}, 70, 'solid')
+    for mode in ('exam', 'challenge'):
+        sid = store.start_sitting(EMAIL, P, 50, False, True, [], mode=mode)
+        store.finish_sitting(sid, 'completed', None, {'a': {'level': 3, 'correct': 9, 'total': 9}}, {}, None, None)
     assert store.last_topics(EMAIL, P) == {'a': {'level': 2, 'correct': 1, 'total': 1}}
