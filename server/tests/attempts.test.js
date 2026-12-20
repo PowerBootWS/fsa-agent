@@ -73,15 +73,15 @@ async function addAttempt(email, fields = {}) {
   const a = {
     course_id: '2A1', chapter_id: null, kind: 'practice_exam', source: 'live',
     started_at: '2026-11-01T10:00:00Z', finished_at: '2026-11-01T11:00:00Z',
-    question_count: 2, score: 1, score_pct: 50, ...fields,
+    question_count: 2, score: 1, score_pct: 50, exam_mode: null, ...fields,
   };
   const { rows } = await pool.query(
     `INSERT INTO assessment_attempts
        (user_email, course_id, chapter_id, kind, source, started_at, finished_at,
-        question_count, score, score_pct)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+        question_count, score, score_pct, exam_mode)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
     [email, a.course_id, a.chapter_id, a.kind, a.source, a.started_at, a.finished_at,
-     a.question_count, a.score, a.score_pct]
+     a.question_count, a.score, a.score_pct, a.exam_mode]
   );
   return rows[0].id;
 }
@@ -149,6 +149,17 @@ describe('GET /api/attempts', () => {
     });
     expect(exam.review_available).toBe(false);
     expect(exam.chapter_title).toBeNull();
+  });
+
+  it('carries the exam mode for labelling, on the list and the detail', async () => {
+    const token = await createUser(ME);
+    const ch = await addAttempt(ME, { exam_mode: 'challenge', started_at: '2026-11-03T10:00:00Z' });
+    await addAttempt(ME, { exam_mode: 'exam', started_at: '2026-11-02T10:00:00Z' });
+    await addAttempt(ME, { started_at: '2026-11-01T10:00:00Z' });
+    const res = await get('/api/attempts', token);
+    expect(res.body.attempts.map(a => a.exam_mode)).toEqual(['challenge', 'exam', null]);
+    const one = await get(`/api/attempts/${ch}`, token);
+    expect(one.body.attempt.exam_mode).toBe('challenge');
   });
 
   it('ignores ?user=', async () => {

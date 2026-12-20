@@ -295,7 +295,7 @@ router.post('/chat', async (req, res) => {
       message: req.body?.message,
       // count/timed only when the client sent a config (its first message), as before.
       examConfig: {
-        ...(req.body?.examConfig ? sanitizeExamConfig(clientExamConfig) : {}),
+        ...(req.body?.examConfig ? sanitizeExamConfig(clientExamConfig, { leadMagnet: true }) : {}),
         lead_magnet: true,
         first_name: row.first_name,
       },

@@ -33,10 +33,21 @@ describe('paperStats', () => {
 
   const attempt = (fields) => pool.query(
     `INSERT INTO assessment_attempts (user_email, course_id, kind, started_at, finished_at,
-                                      question_count, score, score_pct, chapter_stats, source)
-     VALUES ($1, '2A3', $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+                                      question_count, score, score_pct, chapter_stats, source, exam_mode)
+     VALUES ($1, '2A3', $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
     [EMAIL, fields.kind || 'practice_exam', fields.started, fields.finished === undefined ? fields.started : fields.finished,
-     fields.count || 4, fields.score || 0, fields.pct, JSON.stringify(fields.stats || {}), fields.source || 'live']);
+     fields.count || 4, fields.score || 0, fields.pct, JSON.stringify(fields.stats || {}), fields.source || 'live',
+     fields.mode || null]);
+
+  it('getLastExam and getWeakChapters leave Challenge sittings out', async () => {
+    await attempt({ started: '2026-09-01T10:00:00Z', pct: 70, mode: 'guided', stats: { '2A3-1': { correct: 7, total: 10 } } });
+    await attempt({ started: '2026-09-02T10:00:00Z', pct: 80, mode: 'exam', stats: { '2A3-1': { correct: 8, total: 10 } } });
+    await attempt({ started: '2026-09-03T10:00:00Z', pct: 20, mode: 'challenge', stats: { '2A3-1': { correct: 2, total: 10 } } });
+    expect((await getLastExam(pool, EMAIL, '2A3')).score).toBe(80);
+    const weak = await getWeakChapters(pool, EMAIL, '2A3');
+    const ch1 = weak.chapters.find(c => c.chapter_id === '2A3-1');
+    expect(ch1).toMatchObject({ correct: 15, total: 20 });
+  });
 
   // Correction 3 of the attempt-history plan: each answer has its own
   // timestamp, so "rows at MAX(answered_at)" matched exactly one answer and

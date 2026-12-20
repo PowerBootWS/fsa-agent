@@ -1,12 +1,16 @@
-// The only exam settings a client may choose: length (50 or 100; 25 was removed with the
-// leveled exams, 2026-11-22) and whether it is timed. lead_magnet is set by the free-exam
-// route only, never taken from a client.
-const LENGTHS = new Set([50, 100]);
+// The only exam settings a client may choose: mode, length and whether it is timed.
+// Modes (2026-12-20): guided (the leveled exam) and exam (every question Exam-Level) are
+// 50 or 100 questions; challenge (every question Max, outside the progression) is 25 or 50.
+// The ai-service treats any mode as guided when the paper isn't leveled or the student has
+// opted out. lead_magnet is set by the free-exam route only, never taken from a client, and
+// the free exam is always guided.
+const LENGTHS = { guided: [50, 100], exam: [50, 100], challenge: [25, 50] };
 
 function sanitizeExamConfig(raw, { leadMagnet = false } = {}) {
   if (!raw || typeof raw !== 'object') return undefined;
+  const mode = !leadMagnet && Object.prototype.hasOwnProperty.call(LENGTHS, raw.mode) ? raw.mode : 'guided';
   const n = parseInt(raw.count, 10);
-  const out = { count: LENGTHS.has(n) ? n : 50, timed: raw.timed === true };
+  const out = { count: LENGTHS[mode].includes(n) ? n : LENGTHS[mode][0], timed: raw.timed === true, mode };
   if (leadMagnet) out.lead_magnet = true;
   return out;
 }
