@@ -7,6 +7,8 @@ export default function PracticeExamPage() {
   const paper = params.get('paper') || '';
   const countParam = params.get('count');
   const timed = params.get('timed') === 'true';
+  // ?mode= guided | exam | challenge (2026-12-20); the server re-checks it.
+  const mode = ['guided', 'exam', 'challenge'].includes(params.get('mode')) ? params.get('mode') : 'guided';
   // ?quiz=<chapterId> (e.g. 2B3-4) → straight into that chapter quiz; the
   // platform lobby's Chapter Quizzes list links here.
   const quizChapter = params.get('quiz') || null;
@@ -21,7 +23,7 @@ export default function PracticeExamPage() {
   // Every existing caller (LobbyPage, ExamResultsPage's retry, and
   // QuizOnlyLobbyPage's practice-exam launch) always passes an explicit
   // count, so this branch is new behavior only — nothing existing changes.
-  const initialConfig = countParam ? { count: parseInt(countParam, 10), timed } : null;
+  const initialConfig = countParam ? { count: parseInt(countParam, 10), timed, mode } : null;
 
   return (
     // key: the results screen's "Retry the N you got wrong" links back to this

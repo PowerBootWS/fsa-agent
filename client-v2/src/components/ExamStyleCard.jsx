@@ -2,7 +2,7 @@ import { useState } from 'react';
 import './ExamStyleCard.css';
 
 const STYLES = [
-  ['leveled', 'Leveled (recommended)', 'Follows the typical real-exam mix. Difficulty adapts to your level in each topic.'],
+  ['leveled', 'Leveled (recommended)', 'Follows the typical real-exam mix. Pick Guided, Exam-Level or Challenge each time you start.'],
   ['adaptive', 'Previous adaptive exam', 'More questions from the chapters you have been weaker in.'],
 ];
 

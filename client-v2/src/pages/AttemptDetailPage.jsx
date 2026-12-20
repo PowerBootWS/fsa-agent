@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { getJson } from '../utils/api';
 import { QuestionReview } from '../components/QuestionReview';
-import { attemptTitle, attemptDate, attemptScore, retryWrongHref, retryWrongLabel, NO_REVIEW } from './attemptFormat';
+import { attemptTitle, attemptModeTag, attemptDate, attemptScore, retryWrongHref, retryWrongLabel, NO_REVIEW } from './attemptFormat';
 import './AttemptsPage.css';
 
 // One past attempt, question by question, exactly as it was shown
@@ -35,7 +35,10 @@ export default function AttemptDetailPage() {
   return (
     <div className="at-page">
       {back}
-      <h1>{attemptTitle(a)}</h1>
+      <h1>
+        {attemptTitle(a)}
+        {attemptModeTag(a) && <span className="at-tag">{attemptModeTag(a)}</span>}
+      </h1>
       <div className="at-detail-meta">
         <span>{a.course_id}{a.chapter_title ? ` · ${a.chapter_title}` : ''}</span>
         <span>{attemptDate(a.finished_at || a.started_at)}</span>

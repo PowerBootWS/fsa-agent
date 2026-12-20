@@ -6,20 +6,31 @@ describe('sanitizeExamConfig', () => {
     expect(sanitizeExamConfig(null)).toBeUndefined();
   });
 
-  it('keeps 50 and 100 and maps any other length to 50', () => {
-    expect(sanitizeExamConfig({ count: 100, timed: true })).toEqual({ count: 100, timed: true });
-    expect(sanitizeExamConfig({ count: '100' })).toEqual({ count: 100, timed: false });
-    expect(sanitizeExamConfig({ count: 25 })).toEqual({ count: 50, timed: false });
-    expect(sanitizeExamConfig({})).toEqual({ count: 50, timed: false });
+  it('keeps 50 and 100 and maps any other length to 50 (guided by default)', () => {
+    expect(sanitizeExamConfig({ count: 100, timed: true })).toEqual({ count: 100, timed: true, mode: 'guided' });
+    expect(sanitizeExamConfig({ count: '100' })).toEqual({ count: 100, timed: false, mode: 'guided' });
+    expect(sanitizeExamConfig({ count: 25 })).toEqual({ count: 50, timed: false, mode: 'guided' });
+    expect(sanitizeExamConfig({})).toEqual({ count: 50, timed: false, mode: 'guided' });
+  });
+
+  it('accepts the three modes, each with its own lengths', () => {
+    expect(sanitizeExamConfig({ count: 100, mode: 'exam' })).toEqual({ count: 100, timed: false, mode: 'exam' });
+    expect(sanitizeExamConfig({ count: 25, mode: 'exam' })).toEqual({ count: 50, timed: false, mode: 'exam' });
+    expect(sanitizeExamConfig({ count: 25, mode: 'challenge', timed: true }))
+      .toEqual({ count: 25, timed: true, mode: 'challenge' });
+    expect(sanitizeExamConfig({ count: 50, mode: 'challenge' })).toEqual({ count: 50, timed: false, mode: 'challenge' });
+    expect(sanitizeExamConfig({ count: 100, mode: 'challenge' })).toEqual({ count: 25, timed: false, mode: 'challenge' });
+    expect(sanitizeExamConfig({ count: 50, mode: 'max' })).toEqual({ count: 50, timed: false, mode: 'guided' });
   });
 
   it('drops lead_magnet and unknown keys for a course exam', () => {
-    expect(sanitizeExamConfig({ count: 50, lead_magnet: true, first_name: 'X', x: 1 })).toEqual({ count: 50, timed: false });
+    expect(sanitizeExamConfig({ count: 50, lead_magnet: true, first_name: 'X', x: 1 }))
+      .toEqual({ count: 50, timed: false, mode: 'guided' });
   });
 
-  it('forces lead_magnet on the free exam path', () => {
-    expect(sanitizeExamConfig({ count: 100, timed: 'yes' }, { leadMagnet: true }))
-      .toEqual({ count: 100, timed: false, lead_magnet: true });
+  it('forces lead_magnet and guided on the free exam path', () => {
+    expect(sanitizeExamConfig({ count: 100, timed: 'yes', mode: 'challenge' }, { leadMagnet: true }))
+      .toEqual({ count: 100, timed: false, mode: 'guided', lead_magnet: true });
   });
 });
 

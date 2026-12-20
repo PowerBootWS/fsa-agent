@@ -9,6 +9,12 @@ export function attemptTitle(a) {
   return num ? `Chapter ${num[1]} quiz` : 'Chapter quiz';
 }
 
+// Exam-Level and Challenge sittings get a tag; a guided (or adaptive) exam needs none.
+const MODE_TAGS = { exam: 'Exam-Level', challenge: 'Challenge' };
+export function attemptModeTag(a) {
+  return (a.kind === 'practice_exam' && MODE_TAGS[a.exam_mode]) || null;
+}
+
 export function attemptDate(iso) {
   if (!iso) return '';
   return new Date(iso).toLocaleDateString('en-CA', { year: 'numeric', month: 'short', day: 'numeric' });

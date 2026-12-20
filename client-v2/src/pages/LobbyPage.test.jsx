@@ -9,7 +9,7 @@
  * the (now spent) setup link again — which is what happened on 2026-09-04.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import LobbyPage from './LobbyPage';
 
@@ -89,5 +89,46 @@ describe('LobbyPage — browser copy saved before payment (Elliot, 2026-11-23)',
     const stored = JSON.parse(localStorage.getItem('fsa_user'));
     expect(stored.class_code).toBe('second');
     expect(stored.email).toBe('a@b.c');
+  });
+});
+
+describe('LobbyPage — practice exam modes', () => {
+  const lobbyData = {
+    paper: '2B1', progress: { last_visited: null, completed: 0, total: 10 },
+    stats: { total_chapters: 2 }, chapter_quizzes: [], next_quiz_chapter_id: null, last_exam: null,
+  };
+  function mockAccount(engine) {
+    globalThis.fetch.mockImplementation(async (url) => {
+      if (url.startsWith('/api/platform/me')) {
+        return respond({ class_code: 'second', active_paper: '2B1', exam_engine_effective: engine });
+      }
+      if (url.startsWith('/api/platform/lobby-data')) return respond(lobbyData);
+      return respond({ chapters: [] });
+    });
+  }
+
+  it('shows the mode picker on the leveled engine and sends the mode, with Challenge lengths', async () => {
+    mockAccount('leveled');
+    renderLobby();
+    const challenge = await screen.findByRole('radio', { name: 'Challenge' });
+    fireEvent.click(challenge);
+    expect(screen.getByText('50').className).toContain('lb-count-btn--active');   // still valid: kept
+    expect(screen.queryByText('100')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('25'));
+    fireEvent.click(screen.getByText('Start Practice Exam'));
+    expect(mockNavigate).toHaveBeenLastCalledWith('/practice-exam?paper=2B1&count=25&timed=false&mode=challenge');
+    fireEvent.click(screen.getByRole('radio', { name: 'Exam-Level' }));
+    expect(screen.getByText('50').className).toContain('lb-count-btn--active');   // 25 isn't offered: reset
+    fireEvent.click(screen.getByText('100'));
+    fireEvent.click(screen.getByText('Start Practice Exam'));
+    expect(mockNavigate).toHaveBeenLastCalledWith('/practice-exam?paper=2B1&count=100&timed=false&mode=exam');
+  });
+
+  it('hides the picker and always starts guided on the adaptive engine', async () => {
+    mockAccount('adaptive');
+    renderLobby();
+    fireEvent.click(await screen.findByText('Start Practice Exam'));
+    expect(screen.queryByRole('radio', { name: 'Challenge' })).not.toBeInTheDocument();
+    expect(mockNavigate).toHaveBeenLastCalledWith('/practice-exam?paper=2B1&count=50&timed=false&mode=guided');
   });
 });

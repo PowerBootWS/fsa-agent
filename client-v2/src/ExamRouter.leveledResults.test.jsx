@@ -27,4 +27,16 @@ describe('ResultsPanel', () => {
     expect(screen.getByRole('button', { name: 'Retake Exam (Adaptive)' })).toBeInTheDocument();
     expect(screen.getByText('Chapter')).toBeInTheDocument();
   });
+
+  it('Exam-Level and Challenge retakes say what comes next', () => {
+    const { unmount } = panel({ type: 'exam_done', score: 9, total: 10, score_pct: 90, question_review: [],
+      leveled: { ...leveled, mode: 'exam', moved_up: [] } });
+    expect(screen.getByRole('button', { name: 'Retake Exam' })).toBeInTheDocument();
+    expect(screen.getByText(/another Exam-Level exam/i)).toBeInTheDocument();
+    unmount();
+    panel({ type: 'exam_done', score: 3, total: 10, score_pct: 30, question_review: [],
+      leveled: { mode: 'challenge', topics: [], score: { correct: 3, total: 10, pct: 30 } } });
+    expect(screen.getByRole('button', { name: 'Another Challenge' })).toBeInTheDocument();
+    expect(screen.queryByText(/at your new level/)).not.toBeInTheDocument();
+  });
 });

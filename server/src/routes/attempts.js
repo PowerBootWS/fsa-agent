@@ -21,7 +21,7 @@ const MAX_LIMIT = 200;
 // chapter_id is '{COURSE}-{N}'; chapters is keyed (course_id, chapter_num).
 const ATTEMPT_COLUMNS = `
   a.id, a.course_id, a.chapter_id, c.title AS chapter_title, a.kind,
-  a.started_at, a.finished_at, a.score, a.question_count, a.score_pct, a.source,
+  a.started_at, a.finished_at, a.score, a.question_count, a.score_pct, a.source, a.exam_mode,
   EXISTS (SELECT 1 FROM question_responses r
            WHERE r.attempt_id = a.id AND r.question_snapshot IS NOT NULL) AS review_available`;
 const CHAPTER_JOIN = `

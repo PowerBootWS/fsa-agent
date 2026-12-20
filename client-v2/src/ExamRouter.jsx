@@ -194,6 +194,7 @@ export function ResultsPanel({ displayContent, isExam, onRetry, onSelectChapter,
   const hasFocus = objective_breakdowns && objective_breakdowns.length > 0;
   const wrongCount = (question_review || []).filter(q => !q.correct).length;
   const hasReview = question_review && question_review.length > 0;
+  const leveledMode = displayContent.leveled?.mode || 'guided';
 
   // Left column — the score overview, always visible (sticky) while the
   // right-hand lesson accordion scrolls independently.
@@ -256,12 +257,15 @@ export function ResultsPanel({ displayContent, isExam, onRetry, onSelectChapter,
           >
             {retrying
               ? 'Loading…'
-              : isExam ? (displayContent.leveled ? 'Retake Exam' : 'Retake Exam (Adaptive)') : retryOfMissed ? 'Retry what I still missed' : 'Retry Quiz'}
+              : isExam ? (displayContent.leveled ? (leveledMode === 'challenge' ? 'Another Challenge' : 'Retake Exam') : 'Retake Exam (Adaptive)') : retryOfMissed ? 'Retry what I still missed' : 'Retry Quiz'}
           </button>
           <p className="results-retry-hint">
             {isExam
               ? (displayContent.leveled
-                ? 'Your next exam keeps the typical real-exam mix, at your new level in each topic.'
+                ? ({
+                    exam: 'Starts another Exam-Level exam in the typical real-exam mix, with questions you have seen least.',
+                    challenge: 'Starts another Challenge, with questions you have seen least.',
+                  }[leveledMode] || 'Your next exam keeps the typical real-exam mix, at your new level in each topic.')
                 : 'Your next exam will pull more questions from chapters you struggled with.')
               : retryOfMissed
                 ? 'Serves only the questions you got wrong this time.'
@@ -634,7 +638,7 @@ export function QuizExamView({ lesson, user, classCode, lessonId, mode, chatStat
   const [now, setNow] = useState(() => Date.now());
   const running = timed && !!clock && !isPaused(clock) && !isDone;
   const paused = timed && isPaused(clock) && !isDone;
-  const limitS = displayContent?.timing?.limit_s ?? ({ 50: 5400, 100: 10800 }[examConfig?.count] ?? 5400);
+  const limitS = displayContent?.timing?.limit_s ?? ({ 25: 6000, 50: 5400, 100: 10800 }[examConfig?.count] ?? 5400);
   const elapsed = clockElapsed(clock, now);
   const over = timed && !!clock && elapsed > limitS;
 
@@ -811,9 +815,11 @@ export function QuizExamView({ lesson, user, classCode, lessonId, mode, chatStat
                 <div className="exam-notice">
                   <p>
                     Your time limit is {fmtDuration(displayContent.timing.limit_s)}.{' '}
-                    {displayContent.timing.max_count > 0
-                      ? `It includes 4 minutes for each of your ${displayContent.timing.max_count} Max-level questions, since they take more steps to work through. Other questions get 1.5 to 2 minutes each.`
-                      : 'Each question gets 1.5 to 2 minutes, depending on its level.'}
+                    {examConfig?.mode === 'challenge' || displayContent.timing.max_count > 0
+                      ? 'Challenge questions take more steps, so each gets 4 minutes.'
+                      : examConfig?.mode === 'exam'
+                        ? 'Each question gets 2 minutes.'
+                        : 'Each question gets 1.5 to 2 minutes, depending on its level.'}
                     {' '}Called away? Pause the clock. If time runs out, keep going: the clock counts up, and your results show both your score and your time.
                   </p>
                   <button type="button" onClick={() => dismissNotice('limitNoticeDone')}>Got it</button>

@@ -34,10 +34,10 @@ class FakeStore:
     def next_round_up_first(self, email, paper):
         return True
 
-    def recent_ids(self, email, paper):
-        return set()
+    def last_served(self, email, paper):
+        return {}
 
-    def pick(self, paper, group, level, n, avoid, taken):
+    def pick(self, paper, group, level, n, served, taken):
         qs = []
         for i in range(n):
             self.next_id += 1
@@ -49,8 +49,13 @@ class FakeStore:
     def last_topics(self, email, paper):
         return None
 
-    def start_sitting(self, *a):
-        self.started.append(a)
+    exam_history = []
+
+    def exam_mode_history(self, email, paper):
+        return self.exam_history
+
+    def start_sitting(self, *a, mode='guided'):
+        self.started.append(a + (mode,))
         return 7
 
     def finish_sitting(self, *a):
@@ -60,7 +65,7 @@ class FakeStore:
         self.saved.append(levels)
 
 
-def make(store, count=100, lead=False, timed=True):
+def make(store, count=100, lead=False, timed=True, mode=None):
     o = Orchestrator.__new__(Orchestrator)
     o.leveled_store_factory = store
     o._distractor_coaching = MagicMock(return_value={})
@@ -76,6 +81,8 @@ def make(store, count=100, lead=False, timed=True):
     state = {'user': 's@example.com', 'lesson_id': P, 'first_name': 'Sam', 'complexity_level': 3,
              'exam_questions': [], 'exam_index': 0, 'exam_results': [], 'exam_phase': 'answering', 'exam_done': False,
              'exam_question_count': count, 'exam_timed': timed, 'exam_lead_magnet': lead, '_starting_new_exam': True}
+    if mode:
+        state['exam_mode'] = mode
     kw = dict(researcher=researcher, display=MagicMock(), tutor=tutor, lesson_context={}, progress={})
 
     def send(msg, elapsed=None):
@@ -138,7 +145,7 @@ def test_lead_magnet_uses_free_mix_and_never_saves_levels():
     _, state, _, send = make(store, 50, lead=True)
     send('hello')
     levels = {q['exam_level'] for q in state['exam_questions']}
-    assert levels == {2, 3, 4}
+    assert levels == {2, 3}
     answer_all(state, send, right_topics=('a', 'b'))
     assert store.saved == []
     assert state['last_debrief']['display_update']['leveled']['lead_magnet'] is True
@@ -267,11 +274,14 @@ def test_free_exam_shows_a_starting_level_not_a_level_change():
 
 
 def test_timed_question_carries_a_time_limit_from_the_levels_served():
-    store = FakeStore(levels={'a': 4, 'b': 2})
+    store = FakeStore(levels={'a': 3, 'b': 2})
     _, state, _, send = make(store, 50)
     r = send('hello')
-    # 30 Max questions at 4 min + 20 Core at 1.5 min = 150 min.
-    assert r['display_update']['timing'] == {'limit_s': 9000, 'max_count': 30, 'elapsed_s': None}
+    # 30 Exam-Level questions at 2 min + 20 Core at 1.5 min = 90 min.
+    assert r['display_update']['timing'] == {'limit_s': 5400, 'max_count': 0, 'elapsed_s': None}
+    _, _, _, send_c = make(FakeStore(), 25, mode='challenge')
+    # 25 Max questions at 4 min = 100 min.
+    assert send_c('hello')['display_update']['timing'] == {'limit_s': 6000, 'max_count': 25, 'elapsed_s': None}
 
 
 def test_untimed_question_has_no_timing():
@@ -324,3 +334,116 @@ def test_debrief_prompt_mentions_overtime_but_puts_understanding_first():
     assert 'they took 85 min, 10 min over the limit' in p and '44 of 50' in p
     assert 'Understanding comes first' in p
     assert 'Timed sitting' not in leveled_session.debrief_prompt('Sam', P, dict(leveled, timing=None))
+
+
+# --- modes (2026-12-20) ----------------------------------------------------------------------
+
+def test_guided_never_serves_max_even_from_an_old_level_4():
+    _, state, _, send = make(FakeStore(levels={'a': 4, 'b': 2}), 50)
+    send('hello')
+    assert max(q['exam_level'] for q in state['exam_questions']) == 3
+    assert state['exam_mode'] == 'guided'
+
+
+def test_exam_mode_serves_level_3_and_moves_topics_up_only():
+    store = FakeStore(levels={'a': 2, 'b': 3})
+    _, state, researcher, send = make(store, 50, mode='exam')
+    r = send('hello')
+    assert {q['exam_level'] for q in state['exam_questions']} == {3}
+    assert store.started[0][-1] == 'exam'
+    assert 'real-exam level' in r['tutor_response']
+    done = answer_all(state, send, right_topics=('a',))
+    lv = done['display_update']['leveled']
+    assert lv['mode'] == 'exam'
+    assert store.saved == [{'a': 3, 'b': 3}]          # a up from 2; b got 0% but never drops
+    assert lv['moved_up'] == ['Boilers']
+    assert 'predicted_pct' in lv and lv['band'] in ('fail', 'close', 'solid', 'ready')
+    assert researcher.start_attempt.call_args.kwargs.get('exam_mode') == 'exam'
+
+
+def test_exam_mode_ready_when_every_topic_reaches_exam_level():
+    store = FakeStore(levels={'a': 2, 'b': 2})
+    _, state, _, send = make(store, 50, mode='exam')
+    send('hello')
+    lv = answer_all(state, send, right_topics=('a', 'b'))['display_update']['leveled']
+    assert lv['band'] == 'ready' and lv['holding_back'] == []
+
+
+def test_challenge_serves_max_saves_nothing_and_has_no_verdict():
+    store = FakeStore()
+    _, state, researcher, send = make(store, 25, mode='challenge')
+    send('hello')
+    qs = state['exam_questions']
+    assert len(qs) == 25 and {q['exam_level'] for q in qs} == {4}
+    assert store.started[0][2] == 25 and store.started[0][-1] == 'challenge'
+    done = answer_all(state, send, right_topics=('a',))
+    lv = done['display_update']['leveled']
+    assert store.saved == []
+    assert lv['mode'] == 'challenge'
+    assert 'predicted_pct' not in lv and 'band' not in lv and 'message' not in lv
+    assert lv['score'] == {'correct': 15, 'total': 25, 'pct': 60}
+    assert {t['topic_key']: (t['correct'], t['total']) for t in lv['topics']} == {'a': (15, 15), 'b': (0, 10)}
+    assert len(store.finished) == 1 and store.finished[0][4] == {}       # no level changes recorded
+    assert researcher.start_attempt.call_args.kwargs.get('exam_mode') == 'challenge'
+
+
+def test_challenge_debrief_says_a_low_score_is_normal():
+    from agents.leveled_session import debrief_prompt
+    leveled = {'mode': 'challenge', 'topics': [{'name': 'Boilers', 'correct': 3, 'total': 10}],
+               'score': {'correct': 3, 'total': 10, 'pct': 30}}
+    p = debrief_prompt('Sam', P, leveled)
+    assert 'harder than the real exam' in p and 'a low score is normal' in p
+    assert 'Predicted' not in p and 'Verdict' not in p
+
+
+def test_exam_and_challenge_failures_never_fall_back_to_adaptive():
+    for mode in ('exam', 'challenge'):
+        for store in (BrokenStore(), EmptyStore()):
+            _, state, researcher, send = make(store, 50, mode=mode)
+            r = send('hello')
+            researcher.get_exam_questions.assert_not_called()
+            assert r['display_update'] is None and "couldn't load" in r['tutor_response']
+
+
+def test_opted_out_student_gets_the_adaptive_exam_whatever_the_mode():
+    _, state, researcher, send = make(FakeStore(engine='adaptive'), 25, mode='challenge')
+    send('hello')
+    assert state['exam_engine'] == 'adaptive' and state['exam_mode'] == 'guided'
+    researcher.get_exam_questions.assert_called_once_with(course_id=P, limit=50, weights=None)
+
+
+def test_free_exam_is_always_guided():
+    store = FakeStore()
+    _, state, _, send = make(store, 50, lead=True, mode='challenge')
+    send('hello')
+    assert state['exam_mode'] == 'guided' and store.started[0][-1] == 'guided'
+
+
+def test_guided_ready_reads_the_levels_this_sitting_earned():
+    # b already at Exam-Level; a moves up to it on this sitting. Nothing is left holding the
+    # verdict back, so it must not say "solid" with an empty holding-back list.
+    store = FakeStore(levels={'a': 2, 'b': 3})
+    _, state, _, send = make(store, 50)
+    send('hello')
+    lv = answer_all(state, send, right_topics=('a', 'b'))['display_update']['leveled']
+    assert lv['holding_back'] == [] and lv['band'] == 'ready'
+
+
+def test_exam_mode_small_topic_adds_up_earlier_exam_sittings():
+    # 'b' is small: give it 2 slots in a 50 sitting via weights 96/4.
+    groups = [dict(GROUPS[0], exam_questions=96), dict(GROUPS[1], exam_questions=4)]
+    store = FakeStore(levels={'a': 3, 'b': 2})
+    store.topic_groups = lambda paper: groups
+    store.exam_history = [{'b': {'correct': 2, 'answered': 2, 'total': 2}},
+                          {'b': {'correct': 1, 'answered': 1, 'total': 1}}]
+    _, state, _, send = make(store, 50, mode='exam')
+    send('hello')
+    assert sum(q['topic_key'] == 'b' for q in state['exam_questions']) == 2
+    answer_all(state, send, right_topics=('a', 'b'))
+    assert store.saved == [{'a': 3, 'b': 3}]          # 2 now + 2 + 1 earlier = 5/5
+    store2 = FakeStore(levels={'a': 3, 'b': 2})
+    store2.topic_groups = lambda paper: groups
+    _, state2, _, send2 = make(store2, 50, mode='exam')
+    send2('hello')
+    answer_all(state2, send2, right_topics=('a', 'b'))
+    assert store2.saved == [{'a': 3, 'b': 2}]         # no history: too few answered, stays

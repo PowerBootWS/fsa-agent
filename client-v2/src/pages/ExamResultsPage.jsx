@@ -221,7 +221,7 @@ export default function ExamResultsPage() {
           <ResultsPanel
             displayContent={dc}
             isExam={true}
-            onRetry={() => navigate(`/practice-exam?paper=${encodeURIComponent(courseId)}&count=${dc.total || 50}&timed=false`)}
+            onRetry={() => navigate(`/practice-exam?paper=${encodeURIComponent(courseId)}&count=${dc.total || 50}&timed=false&mode=${dc.leveled?.mode || 'guided'}`)}
             onSelectChapter={null}
             pastAttemptsHref={pastAttemptsHref({ course: courseId, kind: 'practice_exam' })}
             retryWrongHref={retryWrongHref(courseId, dc.attempt_id)}

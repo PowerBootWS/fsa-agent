@@ -29,7 +29,7 @@ async function getLastExam(pool, email, paper) {
     `SELECT score_pct, finished_at, chapter_stats
        FROM assessment_attempts
       WHERE user_email = $1 AND course_id = $2 AND kind = 'practice_exam'
-        AND finished_at IS NOT NULL
+        AND finished_at IS NOT NULL AND exam_mode IS DISTINCT FROM 'challenge'
       ORDER BY finished_at DESC, id DESC
       LIMIT 1`,
     [email, paper]
@@ -49,13 +49,16 @@ async function getLastExam(pool, email, paper) {
   };
 }
 
+// Challenge sittings (Max questions, outside the progression) never count as the last exam
+// or toward weak chapters; they show only in Past attempts.
+
 // Per-chapter totals over the student's last `n` finished practice exams on
 // one paper, weakest first (attempt history Phase D; Russ chose "last 3").
 async function getWeakChapters(pool, email, paper, n = 3) {
   const { rows } = await pool.query(
     `SELECT chapter_stats FROM assessment_attempts
       WHERE user_email = $1 AND course_id = $2 AND kind = 'practice_exam'
-        AND finished_at IS NOT NULL AND chapter_stats IS NOT NULL
+        AND finished_at IS NOT NULL AND exam_mode IS DISTINCT FROM 'challenge' AND chapter_stats IS NOT NULL
       ORDER BY finished_at DESC, id DESC
       LIMIT $3`,
     [email, paper, n]

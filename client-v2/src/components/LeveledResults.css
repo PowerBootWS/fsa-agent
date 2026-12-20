@@ -4,7 +4,10 @@
 .lr-verdict--close { border-color: #d97706; }
 .lr-verdict--solid, .lr-verdict--ready { border-color: #16a34a; }
 .lr-message { font-weight: 600; font-size: 1.05rem; }
-.lr-predicted, .lr-hold { font-size: 0.92rem; }
+.lr-verdict--challenge { border-color: #E8720C; }
+.lr-mode { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.8; }
+.lr-predicted, .lr-hold, .lr-moved { font-size: 0.92rem; }
+.lr-moved { color: #16a34a; }
 .lr-table-wrap { overflow-x: auto; }
 .lr-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 .lr-table th, .lr-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid rgba(127, 127, 127, 0.25); }

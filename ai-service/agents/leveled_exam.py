@@ -17,9 +17,12 @@ CONFIG = {
     'level_step': 0.10,    # predicted level-3 accuracy shift per level away from 3
     'pass_pct': 65,
     'start_level': 2,
-    'free_mix': (0.30, 0.40, 0.30),   # free exam: levels 2, 3, 4
-    'ready_weight': 0.75,  # share of exam weight that must be at Max for "ready"
+    'free_mix': (0.40, 0.60),   # free exam: levels 2, 3
+    'guided_max': 3,       # guided sittings top out at Exam-Level; Max is the separate Challenge mode
+    'exam_mode_min': 5,    # Exam-Level sitting: answered in a topic before it can move that topic up
 }
+
+MODES = ('guided', 'exam', 'challenge')
 
 # Timed sittings: the clock is the sum of these over the questions actually served, so a
 # student at Max in many topics gets more time (Max questions are harder than the real exam).
@@ -35,7 +38,7 @@ VERDICTS = {
     'fail': "If you wrote this paper today, you'd likely fail.",
     'close': 'You could pass, but it would be close.',
     'solid': 'You have a solid grasp and would likely pass comfortably.',
-    'ready': "You're ready — you're handling questions harder than the real exam.",
+    'ready': "You're ready — you're handling real exam questions comfortably.",
 }
 
 
@@ -46,7 +49,11 @@ def _weighted(groups: list) -> list:
 def slot_counts(groups: list, length: int, round_up_first: bool) -> dict:
     """Questions per topic for a sitting. 100 = the typical mix exactly; 50 = each topic
     halved, odd halves rounded up and down alternately (so the total is exactly 50),
-    starting with up when round_up_first. The caller flips round_up_first between sittings."""
+    starting with up when round_up_first. 25 = each topic quartered, the spare questions to
+    the largest remainders; ties go to the earliest topic when round_up_first, the latest
+    otherwise. The caller flips round_up_first between sittings."""
+    if length == 25:
+        return _quarter(_weighted(groups), round_up_first)
     out = {}
     up = round_up_first
     for g in _weighted(groups):
@@ -61,10 +68,21 @@ def slot_counts(groups: list, length: int, round_up_first: bool) -> dict:
     return out
 
 
+def _quarter(weighted: list, first_wins_ties: bool) -> dict:
+    total = sum(g['exam_questions'] for g in weighted)
+    target = round(total / 4)
+    out = {g['topic_key']: g['exam_questions'] // 4 for g in weighted}
+    order = list(range(len(weighted)))
+    order.sort(key=lambda i: (-(weighted[i]['exam_questions'] % 4), i if first_wins_ties else -i))
+    for i in order[:target - sum(out.values())]:
+        out[weighted[i]['topic_key']] += 1
+    return out
+
+
 def free_mix(n: int) -> dict:
-    """Free exam (no history): a topic's n slots split 30/40/30 over levels 2/3/Max,
+    """Free exam (no history): a topic's n slots split 40/60 over levels 2/3,
     largest remainder, ties to level 3."""
-    shares = dict(zip((2, 3, 4), CONFIG['free_mix']))
+    shares = dict(zip((2, 3), CONFIG['free_mix']))
     out = {lv: math.floor(n * s) for lv, s in shares.items()}
     left = n - sum(out.values())
     order = sorted(shares, key=lambda lv: (-(n * shares[lv] - out[lv]), lv != 3))
@@ -84,7 +102,7 @@ def next_level(level: int, correct: int, total: int, prev) -> int:
         return level
     acc = correct / total
     if acc >= CONFIG['up_pct']:
-        return min(4, level + 1)
+        return min(CONFIG['guided_max'], level + 1)
     if acc < CONFIG['down_pct']:
         return max(1, level - 1)
     return level
@@ -106,12 +124,23 @@ def predicted_pct(topics: dict, groups: list) -> float:
     return round(100 * total / weight, 1) if weight else 0.0
 
 
-def _most_at_max(levels: dict, groups: list) -> bool:
+def exam_mode_level(level: int, correct: int, answered: int, prev=()) -> int:
+    """Level after an Exam-Level sitting: up to Exam-Level on 80%+ of at least
+    exam_mode_min answered, otherwise unchanged. Never moves a topic down. A small topic
+    with fewer answered adds the topic's earlier Exam-Level sittings (prev, newest first,
+    (correct, answered) each) until it reaches exam_mode_min (owner, 2026-12-20)."""
+    for c, a in prev:
+        if answered >= CONFIG['exam_mode_min']:
+            break
+        correct, answered = correct + c, answered + a
+    if answered >= CONFIG['exam_mode_min'] and correct / answered >= CONFIG['up_pct']:
+        return max(level, 3)
+    return level
+
+
+def _all_at_exam_level(levels: dict, groups: list) -> bool:
     w = _weighted(groups)
-    all_w = sum(g['exam_questions'] for g in w)
-    at_max = sum(g['exam_questions'] for g in w if levels.get(g['topic_key'], 0) >= 4)
-    none_low = all(levels.get(g['topic_key'], 0) >= 3 for g in w)
-    return bool(all_w) and at_max / all_w >= CONFIG['ready_weight'] and none_low
+    return bool(w) and all(levels.get(g['topic_key'], 0) >= 3 for g in w)
 
 
 def verdict(pred: float, levels: dict, groups: list) -> tuple:
@@ -119,7 +148,7 @@ def verdict(pred: float, levels: dict, groups: list) -> tuple:
         band = 'fail'
     elif pred < 70:
         band = 'close'
-    elif pred >= 80 and _most_at_max(levels, groups):
+    elif pred >= 80 and _all_at_exam_level(levels, groups):
         band = 'ready'
     else:
         band = 'solid'
@@ -127,7 +156,7 @@ def verdict(pred: float, levels: dict, groups: list) -> tuple:
 
 
 def holding_back(levels: dict, groups: list, n: int = 3) -> list:
-    """Topics below Max holding the verdict back: lowest level first, then biggest exam share."""
-    below = [g for g in _weighted(groups) if levels.get(g['topic_key'], CONFIG['start_level']) < 4]
+    """Topics below Exam-Level holding the verdict back: lowest level first, then biggest exam share."""
+    below = [g for g in _weighted(groups) if levels.get(g['topic_key'], CONFIG['start_level']) < 3]
     below.sort(key=lambda g: (levels.get(g['topic_key'], CONFIG['start_level']), -g['exam_questions']))
     return [g['topic_key'] for g in below[:n]]

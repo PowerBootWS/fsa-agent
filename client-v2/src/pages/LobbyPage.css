@@ -432,6 +432,43 @@
   border-color: #E8720C;
   color: #fff;
 }
+.lb-mode-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.lb-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  background: #0D1117;
+  border: 1px solid #252F42;
+  border-radius: 4px;
+  color: #a8b4c0;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.lb-mode-btn--active {
+  border-color: #E8720C;
+  background: rgba(232, 114, 12, 0.12);
+  color: #fff;
+}
+.lb-mode-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.lb-mode-blurb {
+  font-size: 12px;
+  color: #8a96a3;
+}
+.lb-mode-btn--active .lb-mode-blurb {
+  color: #c9d1d9;
+}
 .lb-timed-row {
   display: flex;
   align-items: center;
