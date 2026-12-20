@@ -124,6 +124,13 @@ class LeveledStore:
                          ORDER BY completed_at DESC, id DESC LIMIT 1""", (email, paper), one=True)
         return row['topics'] if row else None
 
+    def exam_mode_history(self, email: str, paper: str, sittings: int = 10) -> list:
+        """Per-topic records of the student's finished Exam-Level sittings, newest first."""
+        rows = self._q("""SELECT topics FROM leveled_exam_sittings WHERE user_email = %s AND paper_code = %s
+                            AND status IN ('completed', 'timed_out') AND mode = 'exam' AND topics IS NOT NULL
+                          ORDER BY completed_at DESC, id DESC LIMIT %s""", (email, paper, sittings))
+        return [r['topics'] for r in rows]
+
     def start_sitting(self, email, paper, length, lead_magnet, round_up_first, question_ids, mode='guided') -> int:
         row = self._q("""INSERT INTO leveled_exam_sittings (user_email, paper_code, length, lead_magnet,
                                                             round_up_first, question_ids, mode)

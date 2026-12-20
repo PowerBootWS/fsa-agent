@@ -82,7 +82,11 @@ def finish(store, user: str, paper: str, meta: dict, questions: list, results: l
     if mode == 'challenge':
         return _finish_challenge(store, meta, groups, topics, status, attempt_id)
     if mode == 'exam':
-        new_levels = {k: exam_mode_level(t['level'], t['correct'], t['answered']) for k, t in topics.items()}
+        history = store.exam_mode_history(user, paper)
+        new_levels = {k: exam_mode_level(t['level'], t['correct'], t['answered'],
+                                         [(h[k]['correct'], h[k].get('answered', h[k]['total']))
+                                          for h in history if k in h])
+                      for k, t in topics.items()}
         store.save_levels(user, paper, new_levels)
     elif lead_magnet:
         new_levels = {k: next_level(2, t['correct'], t['answered'], None) for k, t in topics.items()}

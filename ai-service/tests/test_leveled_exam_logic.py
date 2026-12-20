@@ -107,6 +107,15 @@ def test_exam_mode_level_moves_up_only():
     assert exam_mode_level(1, 0, 10) == 1
 
 
+def test_exam_mode_level_adds_up_earlier_exam_sittings_for_small_topics():
+    # newest first; stops as soon as 5 are answered
+    assert exam_mode_level(2, 2, 2, [(2, 2), (1, 1)]) == 3          # 5/5
+    assert exam_mode_level(2, 2, 2, [(1, 2), (1, 1)]) == 3          # 4/5 = 80%: up
+    assert exam_mode_level(2, 1, 1, [(2, 2)]) == 2                  # only 3 answered in all
+    assert exam_mode_level(2, 2, 2, [(2, 2), (0, 9)]) == 2          # the older sitting is needed and drags it under
+    assert exam_mode_level(2, 5, 5, [(0, 9)]) == 3                  # already 5: history ignored
+
+
 def test_holding_back_lowest_level_then_weight():
     groups = [{"topic_key": "a", "exam_questions": 10, "sort_order": 0},
               {"topic_key": "b", "exam_questions": 30, "sort_order": 1},

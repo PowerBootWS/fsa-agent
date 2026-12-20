@@ -49,6 +49,11 @@ class FakeStore:
     def last_topics(self, email, paper):
         return None
 
+    exam_history = []
+
+    def exam_mode_history(self, email, paper):
+        return self.exam_history
+
     def start_sitting(self, *a, mode='guided'):
         self.started.append(a + (mode,))
         return 7
@@ -422,3 +427,23 @@ def test_guided_ready_reads_the_levels_this_sitting_earned():
     send('hello')
     lv = answer_all(state, send, right_topics=('a', 'b'))['display_update']['leveled']
     assert lv['holding_back'] == [] and lv['band'] == 'ready'
+
+
+def test_exam_mode_small_topic_adds_up_earlier_exam_sittings():
+    # 'b' is small: give it 2 slots in a 50 sitting via weights 96/4.
+    groups = [dict(GROUPS[0], exam_questions=96), dict(GROUPS[1], exam_questions=4)]
+    store = FakeStore(levels={'a': 3, 'b': 2})
+    store.topic_groups = lambda paper: groups
+    store.exam_history = [{'b': {'correct': 2, 'answered': 2, 'total': 2}},
+                          {'b': {'correct': 1, 'answered': 1, 'total': 1}}]
+    _, state, _, send = make(store, 50, mode='exam')
+    send('hello')
+    assert sum(q['topic_key'] == 'b' for q in state['exam_questions']) == 2
+    answer_all(state, send, right_topics=('a', 'b'))
+    assert store.saved == [{'a': 3, 'b': 3}]          # 2 now + 2 + 1 earlier = 5/5
+    store2 = FakeStore(levels={'a': 3, 'b': 2})
+    store2.topic_groups = lambda paper: groups
+    _, state2, _, send2 = make(store2, 50, mode='exam')
+    send2('hello')
+    answer_all(state2, send2, right_topics=('a', 'b'))
+    assert store2.saved == [{'a': 3, 'b': 2}]         # no history: too few answered, stays

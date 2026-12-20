@@ -170,3 +170,17 @@ def test_last_topics_reads_guided_sittings_only(store, bank):
         sid = store.start_sitting(EMAIL, P, 50, False, True, [], mode=mode)
         store.finish_sitting(sid, 'completed', None, {'a': {'level': 3, 'correct': 9, 'total': 9}}, {}, None, None)
     assert store.last_topics(EMAIL, P) == {'a': {'level': 2, 'correct': 1, 'total': 1}}
+
+
+def test_exam_mode_history_newest_first_exam_sittings_only(store, bank):
+    def sit(mode, topics, status='completed'):
+        sid = store.start_sitting(EMAIL, P, 50, False, True, [], mode=mode)
+        if status != 'in_progress':
+            store.finish_sitting(sid, status, None, topics, {}, None, None)
+    sit('exam', {'b': {'correct': 1, 'answered': 1, 'total': 1}})
+    sit('guided', {'b': {'correct': 0, 'answered': 3, 'total': 3}})
+    sit('challenge', {'b': {'correct': 0, 'answered': 3, 'total': 3}})
+    sit('exam', {'b': {'correct': 2, 'answered': 2, 'total': 2}}, status='timed_out')
+    sit('exam', {'b': {'correct': 9, 'answered': 9, 'total': 9}}, status='in_progress')
+    assert store.exam_mode_history(EMAIL, P) == [{'b': {'correct': 2, 'answered': 2, 'total': 2}},
+                                                 {'b': {'correct': 1, 'answered': 1, 'total': 1}}]

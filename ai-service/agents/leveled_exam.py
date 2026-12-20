@@ -124,9 +124,15 @@ def predicted_pct(topics: dict, groups: list) -> float:
     return round(100 * total / weight, 1) if weight else 0.0
 
 
-def exam_mode_level(level: int, correct: int, answered: int) -> int:
+def exam_mode_level(level: int, correct: int, answered: int, prev=()) -> int:
     """Level after an Exam-Level sitting: up to Exam-Level on 80%+ of at least
-    exam_mode_min answered, otherwise unchanged. Never moves a topic down."""
+    exam_mode_min answered, otherwise unchanged. Never moves a topic down. A small topic
+    with fewer answered adds the topic's earlier Exam-Level sittings (prev, newest first,
+    (correct, answered) each) until it reaches exam_mode_min (owner, 2026-12-20)."""
+    for c, a in prev:
+        if answered >= CONFIG['exam_mode_min']:
+            break
+        correct, answered = correct + c, answered + a
     if answered >= CONFIG['exam_mode_min'] and correct / answered >= CONFIG['up_pct']:
         return max(level, 3)
     return level
