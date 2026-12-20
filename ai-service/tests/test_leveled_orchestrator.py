@@ -412,3 +412,13 @@ def test_free_exam_is_always_guided():
     _, state, _, send = make(store, 50, lead=True, mode='challenge')
     send('hello')
     assert state['exam_mode'] == 'guided' and store.started[0][-1] == 'guided'
+
+
+def test_guided_ready_reads_the_levels_this_sitting_earned():
+    # b already at Exam-Level; a moves up to it on this sitting. Nothing is left holding the
+    # verdict back, so it must not say "solid" with an empty holding-back list.
+    store = FakeStore(levels={'a': 2, 'b': 3})
+    _, state, _, send = make(store, 50)
+    send('hello')
+    lv = answer_all(state, send, right_topics=('a', 'b'))['display_update']['leveled']
+    assert lv['holding_back'] == [] and lv['band'] == 'ready'

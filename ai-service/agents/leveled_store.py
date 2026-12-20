@@ -60,7 +60,8 @@ class LeveledStore:
         have = {r['topic_key']: r['level'] for r in self._q(
             'SELECT topic_key, level FROM student_topic_levels WHERE user_email = %s AND paper_code = %s',
             (email, paper))}
-        return {g['topic_key']: have.get(g['topic_key'], CONFIG['start_level'])
+        # Guided tops out at Exam-Level (2026-12-20); a stray stored Max reads as Exam-Level.
+        return {g['topic_key']: min(have.get(g['topic_key'], CONFIG['start_level']), CONFIG['guided_max'])
                 for g in self.topic_groups(paper) if g['exam_questions'] > 0}
 
     def save_levels(self, email: str, paper: str, levels: dict) -> None:

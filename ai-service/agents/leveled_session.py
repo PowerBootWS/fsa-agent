@@ -94,8 +94,10 @@ def finish(store, user: str, paper: str, meta: dict, questions: list, results: l
                       for k, t in topics.items()}
         store.save_levels(user, paper, new_levels)
     pred = predicted_pct(topics, groups)
-    # An Exam-Level sitting just proved the topics it moved up, so the verdict reads the new levels.
-    judged = {**levels, **new_levels} if mode == 'exam' else {k: t['level'] for k, t in topics.items()}
+    # The verdict reads the levels this sitting earned, the same ones holding_back uses, so
+    # "ready" and "nothing holding you back" always agree. The free exam has no history and
+    # judges the level it served everyone at.
+    judged = {k: t['level'] for k, t in topics.items()} if lead_magnet else {**levels, **new_levels}
     band, message = verdict(pred, judged, groups)
     changes = {k: [topics[k]['level'], v] for k, v in new_levels.items() if v != topics[k]['level']}
     store.finish_sitting(meta['sitting_id'], status, attempt_id, topics, changes, pred, band)

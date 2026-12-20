@@ -1,8 +1,11 @@
 {
   "slug": "2026-11-leveled-exams",
   "title": "Practice exams just leveled up",
-  "body": "Your practice exams now follow the typical real-exam topic mix, and every topic has four levels: Foundation, Core, Exam-Level and Max. Do well in a topic and you move up. We added over 6,000 new questions to make it happen.\n\nThe goal: reach Max in every topic. Max questions are tougher than the real exam, so when you're there, you're ready to write.\n\nPrefer the old style? You can switch back any time in your Profile.",
+  "body": "Your practice exams now follow the typical real-exam topic mix, and each topic is served at your level: Foundation, Core or Exam-Level. Do well in a topic and you move up. We added over 6,000 new questions to make it happen.\n\nThe goal: reach Exam-Level in every topic with a predicted score of 80% or more. Want real exam questions right away? Pick Exam-Level when you start. Want something tougher than the real exam? Try a Challenge.\n\nPrefer the old style? You can switch back any time in your Profile.",
   "cta_label": "Try the new practice exam",
   "cta_url": "/lobby",
-  "audiences": ["second", "third"]
+  "audiences": [
+    "second",
+    "third"
+  ]
 }

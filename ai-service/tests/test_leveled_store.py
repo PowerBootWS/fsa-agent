@@ -126,7 +126,7 @@ def test_levels_default_two_and_save_roundtrip(store, bank):
     assert store.levels(EMAIL, P) == {'a': 2, 'b': 2}
     store.save_levels(EMAIL, P, {'a': 3, 'b': 1})
     store.save_levels(EMAIL, P, {'a': 4})
-    assert store.levels(EMAIL, P) == {'a': 4, 'b': 1}
+    assert store.levels(EMAIL, P) == {'a': 3, 'b': 1}     # a stray Max level reads as Exam-Level
 
 
 def test_sitting_start_finish_and_round_parity(store, bank):
