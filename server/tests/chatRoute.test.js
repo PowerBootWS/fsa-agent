@@ -125,7 +125,7 @@ describe('POST /api/chat examConfig', () => {
   it('forwards only a sanitised exam config', async () => {
     await request(app()).post('/api/chat')
       .send({ lessonId: '2B1', message: 'hello', examConfig: { count: 25, lead_magnet: true, x: 1 } }).expect(200);
-    expect(sent().examConfig).toEqual({ count: 50, timed: false });
+    expect(sent().examConfig).toEqual({ count: 50, timed: false, mode: 'guided' });
   });
 
   it('forwards a timed answer clock', async () => {
