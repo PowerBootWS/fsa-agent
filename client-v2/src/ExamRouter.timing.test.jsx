@@ -99,4 +99,20 @@ describe('timed leveled exam', () => {
     expect(screen.getByText('Question text 1')).toBeInTheDocument();
     expect(bodies.some(b => b.message === '__time_up__')).toBe(false);
   });
+
+  it('takes the per-question wording from the sitting itself when the config has no mode', async () => {
+    mockServer([question(1, { limit_s: 6000, max_count: 0, mode: 'exam', elapsed_s: null })]);
+    render(<View config={{ count: 50, timed: true }} />);
+    expect(await screen.findByText(/Each question gets 2 minutes/)).toBeInTheDocument();
+  });
+
+  it('without a timing payload (adaptive engine) sizes the limit to the questions served', async () => {
+    // A 25-question request on the adaptive engine is served as 50: 90 minutes, not 100.
+    mockServer([question(1, undefined)]);
+    render(<View config={{ count: 25, timed: true, mode: 'challenge' }} />);
+    await screen.findByRole('button', { name: /Pause/ });
+    now += 5500_000;
+    await act(() => new Promise(r => setTimeout(r, 1100)));
+    expect(screen.getByText(/Time's up, but keep going/)).toBeInTheDocument();
+  });
 });

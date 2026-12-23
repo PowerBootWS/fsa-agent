@@ -7,7 +7,7 @@ const { CREDIT_PACKS, PACK_ORDER } = require('../config/creditPacks');
 const { PAPERS_BY_CLASS, FOURTH_CLASS_CODES } = require('../config/papersForClass');
 const credits = require('../services/credits');
 const signupCredit = require('../services/signupCredit');
-const { getObjectiveProgress, getLastExam, getChapterQuizScores } = require('../services/paperStats');
+const { getObjectiveProgress, getLastExam, getLatestSittingMode, getChapterQuizScores } = require('../services/paperStats');
 
 // While the LMS transition stabilizes, automated deactivations are held for operator
 // confirmation instead of pulling access immediately. Default ON; set to 'false' to resume
@@ -597,6 +597,7 @@ router.get('/lobby-data', requireAuth, async (req, res) => {
 
     // 5. Practice exam history — last attempt
     const lastExam = await getLastExam(pool, email, active_paper);
+    const lastSittingMode = await getLatestSittingMode(pool, email, active_paper);
 
     // 6. Total chapters for this paper
     const totalChaptersResult = await pool.query(
@@ -638,6 +639,7 @@ router.get('/lobby-data', requireAuth, async (req, res) => {
       chapter_quizzes: chapterQuizzes,
       next_quiz_chapter_id: nextQuizChapterId,
       last_exam: lastExam,
+      last_sitting_mode: lastSittingMode,
     });
   } catch (err) {
     console.error('GET /api/platform/lobby-data error:', err);

@@ -113,9 +113,12 @@ class LeveledStore:
 
     # --- sittings ---------------------------------------------------------------------------
 
-    def next_round_up_first(self, email: str, paper: str) -> bool:
-        row = self._q("""SELECT round_up_first FROM leveled_exam_sittings WHERE user_email = %s AND paper_code = %s
-                         ORDER BY started_at DESC, id DESC LIMIT 1""", (email, paper), one=True)
+    def next_round_up_first(self, email: str, paper: str, mode: str = 'guided') -> bool:
+        """Alternates within one mode, so a Challenge between two guided sittings doesn't
+        break the guided alternation."""
+        row = self._q("""SELECT round_up_first FROM leveled_exam_sittings
+                         WHERE user_email = %s AND paper_code = %s AND mode = %s
+                         ORDER BY started_at DESC, id DESC LIMIT 1""", (email, paper, mode), one=True)
         return True if row is None else not row['round_up_first']
 
     def last_topics(self, email: str, paper: str):

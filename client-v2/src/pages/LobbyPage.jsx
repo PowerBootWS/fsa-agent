@@ -219,7 +219,7 @@ export default function LobbyPage() {
 
   if (!data) return null;
 
-  const { progress, stats, chapter_quizzes, next_quiz_chapter_id, last_exam, paper } = data;
+  const { progress, stats, chapter_quizzes, next_quiz_chapter_id, last_exam, last_sitting_mode, paper } = data;
 
   // One row per chapter. Prefer course-structure (has titles); fall back to
   // bare chapter numbers so the list still renders if that fetch failed.
@@ -416,7 +416,8 @@ export default function LobbyPage() {
                 className="lb-btn-secondary lb-btn-block lb-btn-block--mt"
                 onClick={() => navigate(`/exam/results?paper=${encodeURIComponent(paper)}`)}
               >
-                Review most recent results
+                {/* The button opens the latest sitting, which can be a Challenge; Last Practice Exam beside it never is. */}
+                Review most recent results{last_sitting_mode === 'challenge' ? ' (Challenge)' : ''}
               </button>
             )}
           </div>

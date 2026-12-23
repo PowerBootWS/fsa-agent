@@ -638,7 +638,11 @@ export function QuizExamView({ lesson, user, classCode, lessonId, mode, chatStat
   const [now, setNow] = useState(() => Date.now());
   const running = timed && !!clock && !isPaused(clock) && !isDone;
   const paused = timed && isPaused(clock) && !isDone;
-  const limitS = displayContent?.timing?.limit_s ?? ({ 25: 6000, 50: 5400, 100: 10800 }[examConfig?.count] ?? 5400);
+  // Leveled sittings send their limit. Without one (adaptive engine: always guided, and a
+  // 25 request is served as 50) it's 1.8 min for each question actually served.
+  const servedCount = examProgress?.total ?? displayContent?.progress?.total ?? examConfig?.count ?? 50;
+  const limitS = displayContent?.timing?.limit_s ?? servedCount * 108;
+  const sittingMode = displayContent?.timing?.mode ?? examConfig?.mode;
   const elapsed = clockElapsed(clock, now);
   const over = timed && !!clock && elapsed > limitS;
 
@@ -815,9 +819,9 @@ export function QuizExamView({ lesson, user, classCode, lessonId, mode, chatStat
                 <div className="exam-notice">
                   <p>
                     Your time limit is {fmtDuration(displayContent.timing.limit_s)}.{' '}
-                    {examConfig?.mode === 'challenge' || displayContent.timing.max_count > 0
+                    {sittingMode === 'challenge' || displayContent.timing.max_count > 0
                       ? 'Challenge questions take more steps, so each gets 4 minutes.'
-                      : examConfig?.mode === 'exam'
+                      : sittingMode === 'exam'
                         ? 'Each question gets 2 minutes.'
                         : 'Each question gets 1.5 to 2 minutes, depending on its level.'}
                     {' '}Called away? Pause the clock. If time runs out, keep going: the clock counts up, and your results show both your score and your time.

@@ -97,12 +97,12 @@ describe('LobbyPage — practice exam modes', () => {
     paper: '2B1', progress: { last_visited: null, completed: 0, total: 10 },
     stats: { total_chapters: 2 }, chapter_quizzes: [], next_quiz_chapter_id: null, last_exam: null,
   };
-  function mockAccount(engine) {
+  function mockAccount(engine, extra = {}) {
     globalThis.fetch.mockImplementation(async (url) => {
       if (url.startsWith('/api/platform/me')) {
         return respond({ class_code: 'second', active_paper: '2B1', exam_engine_effective: engine });
       }
-      if (url.startsWith('/api/platform/lobby-data')) return respond(lobbyData);
+      if (url.startsWith('/api/platform/lobby-data')) return respond({ ...lobbyData, ...extra });
       return respond({ chapters: [] });
     });
   }
@@ -130,5 +130,16 @@ describe('LobbyPage — practice exam modes', () => {
     fireEvent.click(await screen.findByText('Start Practice Exam'));
     expect(screen.queryByRole('radio', { name: 'Challenge' })).not.toBeInTheDocument();
     expect(mockNavigate).toHaveBeenLastCalledWith('/practice-exam?paper=2B1&count=50&timed=false&mode=guided');
+  });
+
+  it('names a Challenge on the review button when the latest sitting was one', async () => {
+    const lastExam = { score: 80, date: '2026-12-20T10:00:00Z', chapters: [] };
+    mockAccount('leveled', { last_exam: lastExam, last_sitting_mode: 'challenge' });
+    const { unmount } = renderLobby();
+    expect(await screen.findByRole('button', { name: 'Review most recent results (Challenge)' })).toBeInTheDocument();
+    unmount();
+    mockAccount('leveled', { last_exam: lastExam, last_sitting_mode: 'guided' });
+    renderLobby();
+    expect(await screen.findByRole('button', { name: 'Review most recent results' })).toBeInTheDocument();
   });
 });

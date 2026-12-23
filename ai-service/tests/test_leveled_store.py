@@ -184,3 +184,12 @@ def test_exam_mode_history_newest_first_exam_sittings_only(store, bank):
     sit('exam', {'b': {'correct': 9, 'answered': 9, 'total': 9}}, status='in_progress')
     assert store.exam_mode_history(EMAIL, P) == [{'b': {'correct': 2, 'answered': 2, 'total': 2}},
                                                  {'b': {'correct': 1, 'answered': 1, 'total': 1}}]
+
+
+def test_round_parity_alternates_within_each_mode(store, bank):
+    store.start_sitting(EMAIL, P, 50, False, True, [bank['a2_0']], mode='guided')
+    assert store.next_round_up_first(EMAIL, P, 'guided') is False
+    assert store.next_round_up_first(EMAIL, P, 'challenge') is True   # no Challenge yet
+    store.start_sitting(EMAIL, P, 25, False, True, [bank['b4_0']], mode='challenge')
+    assert store.next_round_up_first(EMAIL, P, 'challenge') is False
+    assert store.next_round_up_first(EMAIL, P, 'guided') is False     # unchanged by the Challenge

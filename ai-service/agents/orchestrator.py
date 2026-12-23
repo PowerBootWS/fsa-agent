@@ -1519,6 +1519,7 @@ class Orchestrator:
                 'progress': {'current': idx + 1, 'total': total},
                 **({'timing': {'limit_s': state['leveled']['time_limit_s'],
                                'max_count': state['leveled']['max_count'],
+                               'mode': state['leveled'].get('mode', 'guided'),
                                # A refreshed page resumes the clock from the last answer.
                                'elapsed_s': next((r['elapsed_s'] for r in reversed(state.get('exam_results') or [])
                                                   if r.get('elapsed_s') is not None), None)}}

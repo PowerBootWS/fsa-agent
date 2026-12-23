@@ -27,7 +27,7 @@ def start(store, user: str, paper: str, length: int, lead_magnet: bool, mode: st
     groups = store.topic_groups(paper)
     levels = {g['topic_key']: 2 for g in groups if g['exam_questions'] > 0} if lead_magnet \
         else store.levels(user, paper)
-    round_up = store.next_round_up_first(user, paper)
+    round_up = store.next_round_up_first(user, paper, mode)
     counts = slot_counts(groups, length, round_up)
     served = {} if lead_magnet else store.last_served(user, paper)
     taken, questions = set(), []

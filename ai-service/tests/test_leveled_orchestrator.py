@@ -31,7 +31,7 @@ class FakeStore:
     def levels(self, email, paper):
         return dict(self._levels)
 
-    def next_round_up_first(self, email, paper):
+    def next_round_up_first(self, email, paper, mode="guided"):
         return True
 
     def last_served(self, email, paper):
@@ -278,10 +278,10 @@ def test_timed_question_carries_a_time_limit_from_the_levels_served():
     _, state, _, send = make(store, 50)
     r = send('hello')
     # 30 Exam-Level questions at 2 min + 20 Core at 1.5 min = 90 min.
-    assert r['display_update']['timing'] == {'limit_s': 5400, 'max_count': 0, 'elapsed_s': None}
+    assert r['display_update']['timing'] == {'limit_s': 5400, 'max_count': 0, 'mode': 'guided', 'elapsed_s': None}
     _, _, _, send_c = make(FakeStore(), 25, mode='challenge')
     # 25 Max questions at 4 min = 100 min.
-    assert send_c('hello')['display_update']['timing'] == {'limit_s': 6000, 'max_count': 25, 'elapsed_s': None}
+    assert send_c('hello')['display_update']['timing'] == {'limit_s': 6000, 'max_count': 25, 'mode': 'challenge', 'elapsed_s': None}
 
 
 def test_untimed_question_has_no_timing():

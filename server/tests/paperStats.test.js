@@ -1,5 +1,5 @@
 const { pool } = require('./testPool');
-const { getObjectiveProgress, getLastExam, getWeakChapters, getChapterQuizScores } = require('../src/services/paperStats');
+const { getObjectiveProgress, getLastExam, getWeakChapters, getChapterQuizScores, getLatestSittingMode } = require('../src/services/paperStats');
 
 // question_responses / user_progress are keyed by email, not user id, so the
 // fixture needs no platform_users row; clean up by the fixture email only.
@@ -47,6 +47,14 @@ describe('paperStats', () => {
     const weak = await getWeakChapters(pool, EMAIL, '2A3');
     const ch1 = weak.chapters.find(c => c.chapter_id === '2A3-1');
     expect(ch1).toMatchObject({ correct: 15, total: 20 });
+  });
+
+  it('getLatestSittingMode names the most recent finished sitting, Challenge included', async () => {
+    expect(await getLatestSittingMode(pool, EMAIL, '2A3')).toBeNull();
+    await attempt({ started: '2026-09-01T10:00:00Z', pct: 70, mode: 'guided', stats: {} });
+    expect(await getLatestSittingMode(pool, EMAIL, '2A3')).toBe('guided');
+    await attempt({ started: '2026-09-03T10:00:00Z', pct: 20, mode: 'challenge', stats: {} });
+    expect(await getLatestSittingMode(pool, EMAIL, '2A3')).toBe('challenge');
   });
 
   // Correction 3 of the attempt-history plan: each answer has its own

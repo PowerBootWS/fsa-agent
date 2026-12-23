@@ -49,6 +49,20 @@ async function getLastExam(pool, email, paper) {
   };
 }
 
+// The mode of the student's most recent finished practice exam, Challenge included: the
+// lobby's "Review most recent results" opens that sitting, so its label names a Challenge.
+// null when there is none; older and adaptive attempts (no mode) read as guided.
+async function getLatestSittingMode(pool, email, paper) {
+  const { rows } = await pool.query(
+    `SELECT exam_mode FROM assessment_attempts
+      WHERE user_email = $1 AND course_id = $2 AND kind = 'practice_exam' AND finished_at IS NOT NULL
+      ORDER BY finished_at DESC, id DESC
+      LIMIT 1`,
+    [email, paper]
+  );
+  return rows.length ? (rows[0].exam_mode || 'guided') : null;
+}
+
 // Challenge sittings (Max questions, outside the progression) never count as the last exam
 // or toward weak chapters; they show only in Past attempts.
 
@@ -137,4 +151,4 @@ async function getChapterQuizScores(pool, email, paper) {
       || a.chapter_id.localeCompare(b.chapter_id));
 }
 
-module.exports = { getObjectiveProgress, getLastExam, getWeakChapters, getChapterQuizScores };
+module.exports = { getObjectiveProgress, getLastExam, getLatestSittingMode, getWeakChapters, getChapterQuizScores };
