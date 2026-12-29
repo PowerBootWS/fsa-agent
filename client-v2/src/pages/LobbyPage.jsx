@@ -4,6 +4,7 @@ import { useInstall } from '../hooks/useInstall';
 import './LobbyPage.css';
 import ExamLengthPicker, { lengthsFor } from '../components/ExamLengthPicker';
 import ExamModePicker from '../components/ExamModePicker';
+import { hasChallenge } from '../utils/examModes';
 
 // Maps paper codes to human-readable names
 const PAPER_NAMES = {
@@ -379,7 +380,7 @@ export default function LobbyPage() {
             {leveledEngine && (
               <div className="lb-count-section">
                 <div className="lb-count-section-label">Exam style</div>
-                <ExamModePicker value={examMode} onChange={handleModeChange} />
+                <ExamModePicker value={examMode} onChange={handleModeChange} challenge={hasChallenge(data.paper)} />
               </div>
             )}
 

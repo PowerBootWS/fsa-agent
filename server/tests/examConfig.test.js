@@ -46,4 +46,13 @@ describe('cleanElapsedSeconds', () => {
       expect(cleanElapsedSeconds(v)).toBeUndefined();
     }
   });
+
+  test('Challenge is 2nd and 3rd Class only', () => {
+    const raw = { count: 25, mode: 'challenge' };
+    expect(sanitizeExamConfig(raw, { paper: '2A1' }).mode).toBe('challenge');
+    expect(sanitizeExamConfig(raw, { paper: '3B2' }).mode).toBe('challenge');
+    for (const paper of ['4A', '4B', 'C4A', 'C4B']) {
+      expect(sanitizeExamConfig(raw, { paper })).toEqual({ count: 50, timed: false, mode: 'exam' });
+    }
+  });
 });

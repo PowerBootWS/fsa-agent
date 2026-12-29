@@ -20,4 +20,9 @@ describe('ExamModePicker', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Challenge' }));
     expect(onChange).toHaveBeenCalledWith('challenge');
   });
+
+  it('leaves Challenge out where the paper has none', () => {
+    render(<ExamModePicker value="guided" onChange={() => {}} challenge={false} />);
+    expect(screen.getAllByRole('radio').map(r => r.getAttribute('aria-label'))).toEqual(['Guided', 'Exam-Level']);
+  });
 });

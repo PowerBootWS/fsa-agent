@@ -6,10 +6,11 @@ export const EXAM_MODES = [
   { id: 'challenge', label: 'Challenge', blurb: 'Harder than the real exam. 25 or 50 questions.' },
 ];
 
-export default function ExamModePicker({ value, onChange }) {
+export default function ExamModePicker({ value, onChange, challenge = true }) {
+  const modes = challenge ? EXAM_MODES : EXAM_MODES.filter(m => m.id !== 'challenge');
   return (
     <div className="lb-mode-group" role="radiogroup" aria-label="Exam style">
-      {EXAM_MODES.map(m => (
+      {modes.map(m => (
         <button
           key={m.id}
           type="button"

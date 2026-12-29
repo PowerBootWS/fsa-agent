@@ -86,7 +86,7 @@ router.post('/', cleanLessonId, requirePaperEntitlement(req => req.body && req.b
 
     // Forward to Python AI service — include examConfig when present
     const payload = { user, lessonId, message };
-    const cfg = sanitizeExamConfig(examConfig);
+    const cfg = sanitizeExamConfig(examConfig, { paper: String(lessonId || '').split('-')[0] });
     if (cfg) payload.examConfig = cfg;
     const elapsed = cleanElapsedSeconds(elapsedSeconds);
     if (elapsed !== undefined) payload.elapsedSeconds = elapsed;

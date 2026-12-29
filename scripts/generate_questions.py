@@ -390,6 +390,13 @@ def main():
     parser.add_argument("--aggregated", default=str(AGGREGATED_PATH), help="Path to aggregated JSON")
     args = parser.parse_args()
 
+    # Written for 2nd Class on the old 1-5 difficulty scale. Fourth Class and all new course
+    # questions go through the levelled, independently checked flow instead (2026-12-29).
+    code = (args.paper or args.lesson_code or "").upper()
+    if code.startswith(("4", "C4")):
+        sys.exit("Refusing: 4th Class questions come from fsa-lesson-creator/scripts/fill_bank.py "
+                 "(see wiki/processes/course-design-playbook.md).")
+
     api_key = os.getenv("OPENROUTER_API_KEY")
     if not api_key:
         print("ERROR: OPENROUTER_API_KEY is not set (checked .env and environment)", file=sys.stderr)
