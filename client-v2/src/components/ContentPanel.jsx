@@ -7,6 +7,7 @@ import { useNarrationSync } from '../hooks/useNarrationSync';
 import { track } from '../utils/usage';
 import { NavigationHeader } from './NavigationHeader';
 import { ObjectiveComplete } from './ObjectiveComplete';
+import { ImageViewer } from './ImageViewer';
 
 // Pause between the end of a slide's narration and the next slide under
 // autoplay. Short on purpose: any longer and students think they need to click.
@@ -48,7 +49,22 @@ export function parseBody(body) {
   return blocks;
 }
 
-export function BodyContent({ body, imageUrl, chunkType }) {
+// With onExpand, the image is a button that opens it enlarged (ImageViewer).
+function SlideImage({ className, src, onExpand }) {
+  if (!onExpand) return <img className={className} src={src} alt="" />;
+  return (
+    <button type="button" className={`${className} slide-image-btn`} aria-label="Enlarge image"
+      title="Click to enlarge" onClick={onExpand}>
+      <img src={src} alt="" />
+      <span className="slide-image-hint" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.25"
+          strokeLinecap="round" strokeLinejoin="round"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" /></svg>
+      </span>
+    </button>
+  );
+}
+
+export function BodyContent({ body, imageUrl, chunkType, onExpandImage = null }) {
   if (!body && !imageUrl) {
     if (chunkType === 'title') {
       return (
@@ -65,7 +81,7 @@ export function BodyContent({ body, imageUrl, chunkType }) {
 
   return (
     <div className="body-content">
-      {imageUrl && !isLatex && <img className="slide-image" src={imageUrl} alt="" />}
+      {imageUrl && !isLatex && <SlideImage className="slide-image" src={imageUrl} onExpand={onExpandImage} />}
       {blocks.map((b, k) => (b.type === 'text' ? (
         <p key={k} className="slide-seed">{renderInline(b.lines.join(' '), `seed${k}`)}</p>
       ) : (
@@ -75,7 +91,7 @@ export function BodyContent({ body, imageUrl, chunkType }) {
           ))}
         </ul>
       )))}
-      {imageUrl && isLatex && <img className="slide-image-latex" src={imageUrl} alt="" />}
+      {imageUrl && isLatex && <SlideImage className="slide-image-latex" src={imageUrl} onExpand={onExpandImage} />}
     </div>
   );
 }
@@ -168,15 +184,42 @@ export function ContentPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [holdAudio]);
 
+  // The slide whose image is open enlarged. Keyed by slide so that moving to
+  // another slide always closes it.
+  const [expandedSlide, setExpandedSlide] = useState(null);
+  const imageOpen = Boolean(section?.image_url) && !overlay && !isComplete
+    && expandedSlide !== null && expandedSlide === section.slide_number;
+
+  function togglePlay() {
+    if (playing) {
+      pause();
+      return;
+    }
+    // currentTimeMs is 0 only when this slide's audio hasn't started yet — a
+    // nonzero value means the button is resuming a paused position, which is
+    // not a "played" event.
+    if (currentTimeMs === 0) {
+      track('feature_use', { action: 'lesson_audio_played', props: { lesson_code: activeLessonCode } });
+    }
+    play();
+  }
+
   // Autoplay: once a slide's narration finishes, move on by itself. Held while
-  // a card or the tutor is open, and stops at the end-of-objective screen.
+  // a card, the tutor or an enlarged image is open, and stops at the
+  // end-of-objective screen. If the narration finished while the image was
+  // open, closing it does not move on either: the student is studying that
+  // slide, so they press Next, and autoplay carries on from there.
+  const endedWhileImageOpen = useRef(false);
   const onNextRef = useRef(onNext);
   useEffect(() => { onNextRef.current = onNext; });
   useEffect(() => {
+    if (!ended) endedWhileImageOpen.current = false;
+    else if (imageOpen) endedWhileImageOpen.current = true;
     if (!autoAdvance || !ended || holdAutoAdvance || overlay || isComplete) return undefined;
+    if (imageOpen || endedWhileImageOpen.current) return undefined;
     const t = setTimeout(() => onNextRef.current?.(), AUTO_ADVANCE_DELAY_MS);
     return () => clearTimeout(t);
-  }, [autoAdvance, ended, holdAutoAdvance, overlay, isComplete]);
+  }, [autoAdvance, ended, holdAutoAdvance, overlay, isComplete, imageOpen]);
 
   if (!section && !isComplete) return null;
 
@@ -218,7 +261,20 @@ export function ContentPanel({
               body={section?.body}
               imageUrl={section?.image_url}
               chunkType={section?.chunk_type}
+              onExpandImage={() => {
+                track('feature_use', { action: 'lesson_image_enlarged', props: { lesson_code: activeLessonCode } });
+                setExpandedSlide(section.slide_number);
+              }}
             />
+            {imageOpen && (
+              <ImageViewer
+                src={section.image_url}
+                title={section.title}
+                playing={playing}
+                onTogglePlay={section.audio_url ? togglePlay : null}
+                onClose={() => setExpandedSlide(null)}
+              />
+            )}
           </div>
 
           {practicePrompt && <div className="practice-prompt-row">{practicePrompt}</div>}
@@ -237,19 +293,7 @@ export function ContentPanel({
                 <button
                   className="play-btn"
                   aria-label={playing ? 'Pause narration' : 'Play narration'}
-                  onClick={() => {
-                    if (playing) {
-                      pause();
-                      return;
-                    }
-                    // currentTimeMs is 0 only when this slide's audio hasn't
-                    // started yet — a nonzero value means the button is resuming
-                    // a paused position, which is not a "played" event.
-                    if (currentTimeMs === 0) {
-                      track('feature_use', { action: 'lesson_audio_played', props: { lesson_code: activeLessonCode } });
-                    }
-                    play();
-                  }}
+                  onClick={togglePlay}
                 >
                   <span className="ctl-text" aria-hidden="true">{playing ? '⏸ Pause' : '▶ Play'}</span>
                   <span className="ctl-icon" aria-hidden="true">{playing ? <PauseIcon /> : <PlayIcon />}</span>
